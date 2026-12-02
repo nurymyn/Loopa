@@ -1,6 +1,11 @@
 import Constants from 'expo-constants';
 import type {
   HashtagHit,
+  ConversationBox,
+  ConversationThread,
+  ConversationUnread,
+  DirectConversation,
+  DirectMessage,
   ProfileTab,
   Comment,
   Counters,
@@ -167,6 +172,21 @@ export const api = {
   inbox: (cursor?: string | null) => request<Page<Notification> & { unreadCount: number }>('GET', `/inbox${q({ cursor })}`),
   unread: () => request<{ count: number }>('GET', '/inbox/unread'),
   markInboxRead: () => request<{ marked: number }>('POST', '/inbox/read'),
+  chatList: (box: ConversationBox, cursor?: string | null) =>
+    request<Page<DirectConversation>>('GET', `/conversations${q({ box, cursor })}`),
+  chatUnread: () => request<ConversationUnread>('GET', '/conversations/unread'),
+  openChat: (recipientId: number) =>
+    request<DirectConversation>('POST', '/conversations', { recipientId }),
+  chatThread: (id: string, options: { cursor?: string | null; after?: number } = {}) =>
+    request<ConversationThread>('GET', `/conversations/${encodeURIComponent(id)}${q(options)}`),
+  respondToChat: (id: string, accept: boolean) =>
+    request<DirectConversation>('POST', `/conversations/${encodeURIComponent(id)}/respond`, { accept }),
+  sendMessage: (id: string, body: string, clientId: string) =>
+    request<DirectMessage>('POST', `/conversations/${encodeURIComponent(id)}/messages`, { body, clientId }),
+  markChatRead: (id: string, throughId: number) =>
+    request<{ marked: number }>('POST', `/conversations/${encodeURIComponent(id)}/read`, { throughId }),
+  searchChatPeople: (text: string) =>
+    request<{ users: Person[] }>('GET', `/search${q({ q: text, scope: 'people' })}`),
   search: (text: string) =>
     request<{ users: Person[]; videos: Video[]; hashtags: HashtagHit[] }>('GET', `/search${q({ q: text })}`),
   hashtag: (tag: string, cursor?: string | null) =>

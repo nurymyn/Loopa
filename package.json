@@ -6,8 +6,6 @@
   "license": "MIT",
   "scripts": {
     "setup": "npm install --prefix server && npm install --prefix mobile",
-    "db:up": "docker compose up -d db",
-    "db:down": "docker compose down",
     "media": "npm run media --prefix server",
     "migrate": "npm run migrate --prefix server",
     "seed": "npm run seed --prefix server",

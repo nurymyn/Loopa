@@ -2,6 +2,10 @@
 
 Read this first. Then read `docs/HANDOFF.md` for the current state, known issues and the next tasks.
 
+## Project workflow
+
+Use the relevant ECC plugin skills for every Loopa task when the plugin is available. Follow the repository's commands and conventions when applying them.
+
 ## What this is
 
 Loopa is a short vertical video app (TikTok-style feed) built from the beginner guide
@@ -31,7 +35,6 @@ All from the repo root unless noted.
 
 ```bash
 npm run setup                     # npm install in server/ and mobile/
-docker compose up -d              # PostgreSQL 16 on :5432, user/pass/db = loopa/loopa/loopa
 npm run media                     # download the 10 sample clips (needs ffmpeg)
 npm run migrate                   # apply pending migrations
 npm run seed                      # WIPES the database and loads demo data
@@ -42,8 +45,8 @@ npm run typecheck                 # tsc --noEmit for server and mobile
 npm run check                     # typecheck + test
 ```
 
-Without Docker, point `DATABASE_URL` (in `server/.env`) at any PostgreSQL 16. In CI the seed runs with
-`SEED_ALLOW_MISSING_MEDIA=true` because the clips are not downloaded there.
+Before migrating, start PostgreSQL 16 and configure `DATABASE_URL` in `server/.env` as needed (see README).
+CI starts PostgreSQL on the runner and seeds with `SEED_ALLOW_MISSING_MEDIA=true` because the clips are not downloaded there.
 
 Dev credentials (public, dev only): every seeded account has password `loopa-demo`; `@demo` also has the
 bearer token `demo-token`. `POST /api/auth/dev-login` works only while `DEV_AUTH=true`.

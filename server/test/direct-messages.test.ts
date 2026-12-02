@@ -87,6 +87,17 @@ describe('Direct messages', () => {
     assert.equal((await call('POST', root, person, { recipientId: person.id })).status, 400);
   });
 
+  it('keeps normal accounts out of the demo sign-in flow', async () => {
+    const person = await account();
+    assert.equal((await call('POST', '/api/auth/dev-login', undefined, { handle: person.handle })).status, 404);
+    const search = await call<{ users: { id: number }[]; videos: unknown[] }>(
+      'GET', '/api/search?scope=people&q=' + person.handle, person,
+    );
+    assert.equal(search.status, 200);
+    assert.deepEqual(search.body.users.map((user) => user.id), [person.id]);
+    assert.deepEqual(search.body.videos, []);
+  });
+
   it('requires the recipient to approve a request before either user can send a message', async () => {
     const [sender, recipient, outsider] = await Promise.all([account(), account(), account()]);
     const conversation = await open(sender, recipient);

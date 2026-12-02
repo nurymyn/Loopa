@@ -12,17 +12,18 @@ type IconName = keyof typeof Ionicons.glyphMap;
 const ITEMS: Record<string, { label: string; icon: IconName; iconActive: IconName }> = {
   index: { label: 'Главная', icon: 'home-outline', iconActive: 'home' },
   friends: { label: 'Друзья', icon: 'people-outline', iconActive: 'people' },
-  inbox: { label: 'Входящие', icon: 'chatbox-ellipses-outline', iconActive: 'chatbox-ellipses' },
+  inbox: { label: 'Сообщения', icon: 'chatbox-ellipses-outline', iconActive: 'chatbox-ellipses' },
   profile: { label: 'Профиль', icon: 'person-outline', iconActive: 'person' },
 };
 
 /**
- * Bottom menu: Главная, Друзья, big "+", Входящие, Профиль.
+ * Bottom menu: Главная, Друзья, big "+", Сообщения, Профиль.
  * The "+" is not a tab: it opens the publish screen as a modal.
  */
 export function TabBar({ state, emitter, navigateToTab, onCreate }: BottomTabBarProps & { onCreate: () => void }) {
   const insets = useSafeAreaInsets();
-  const { unreadCount } = useSession();
+  const { unreadCount, chatUnread } = useSession();
+  const inboxCount = unreadCount + chatUnread.messages + chatUnread.requests;
   return (
     <View style={[styles.bar, { paddingBottom: insets.bottom, height: TAB_BAR_HEIGHT + insets.bottom }]}>
       {state.routes.map((route, i) => {
@@ -51,9 +52,9 @@ export function TabBar({ state, emitter, navigateToTab, onCreate }: BottomTabBar
           >
             <View>
               <Ionicons name={focused ? meta.iconActive : meta.icon} size={24} color={focused ? colors.text : colors.textFaint} />
-              {route.name === 'inbox' && unreadCount > 0 ? (
+              {route.name === 'inbox' && inboxCount > 0 ? (
                 <View style={styles.badge}>
-                  <Text style={styles.badgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+                  <Text style={styles.badgeText}>{inboxCount > 99 ? '99+' : inboxCount}</Text>
                 </View>
               ) : null}
             </View>

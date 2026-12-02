@@ -52,7 +52,7 @@ async function main() {
   }
 
   await withTransaction(async (db) => {
-    await db.query(`TRUNCATE notifications, comment_likes, comments, views, shares, reposts, saves, likes,
+    await db.query(`TRUNCATE direct_messages, direct_conversations, notifications, comment_likes, comments, views, shares, reposts, saves, likes,
                     video_tags, videos, follows, auth_tokens, users RESTART IDENTITY CASCADE`);
 
     // DEV ONLY: every seeded account shares one documented password.
@@ -60,8 +60,8 @@ async function main() {
     const userId = new Map<string, number>();
     for (const [i, u] of users.entries()) {
       const { rows } = await db.query<{ id: number }>(
-        `INSERT INTO users (handle, display_name, bio, avatar_color, password_hash, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        `INSERT INTO users (handle, display_name, bio, avatar_color, password_hash, created_at, is_demo_account)
+         VALUES ($1, $2, $3, $4, $5, $6, true) RETURNING id`,
         [u.handle, u.displayName, u.bio, u.color, passwordHash, hoursAgo(24 * 60 - i * 24)],
       );
       userId.set(u.handle, rows[0].id);

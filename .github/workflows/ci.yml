@@ -7,18 +7,7 @@ on:
 
 jobs:
   server:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: loopa
-          POSTGRES_PASSWORD: loopa
-          POSTGRES_DB: loopa
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U loopa -d loopa"
-          --health-interval 5s --health-timeout 5s --health-retries 20
+    runs-on: ubuntu-24.04
     env:
       DATABASE_URL: postgres://loopa:loopa@localhost:5432/loopa
     defaults:
@@ -31,6 +20,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: server/package-lock.json
+      - name: Start PostgreSQL 16
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE loopa LOGIN PASSWORD 'loopa'" \
+            -c "CREATE DATABASE loopa OWNER loopa"
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
