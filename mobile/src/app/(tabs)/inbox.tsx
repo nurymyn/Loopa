@@ -93,7 +93,7 @@ function ConversationList({ box, count }: { box: ConversationBox; count: number 
       refreshControl={<RefreshControl refreshing={list.refreshing} tintColor={colors.accent} onRefresh={list.refresh} />}
       onEndReached={list.loadMore}
       onEndReachedThreshold={0.5}
-      ListFooterComponent={list.loadingMore ? <ActivityIndicator color={colors.accent} style={styles.listSpinner} /> : null}
+      ListFooterComponent={list.loadingMore ? <ActivityIndicator color={colors.accent} style={styles.listSpinner} /> : undefined}
       ListEmptyComponent={
         <EmptyState
           icon={box === 'chats' ? 'chatbubble-ellipses-outline' : 'mail-outline'}

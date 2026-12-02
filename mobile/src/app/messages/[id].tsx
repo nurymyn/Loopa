@@ -184,7 +184,7 @@ function Thread({ id }: { id: string }) {
                   onEndReached={() => void loadOlder()}
                   onEndReachedThreshold={0.35}
                   keyboardShouldPersistTaps="handled"
-                  ListFooterComponent={loadingOlder ? <ActivityIndicator color={colors.accent} style={styles.spinner} /> : null}
+                  ListFooterComponent={loadingOlder ? <ActivityIndicator color={colors.accent} style={styles.spinner} /> : undefined}
                   renderItem={({ item }) => {
                     const own = item.senderId === viewer;
                     return (
