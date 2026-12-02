@@ -21,7 +21,7 @@ export default function RootLayout() {
 
 /** Nothing works without a session, so connect first and explain clearly if that fails. */
 function Gate() {
-  const { status, error, retry } = useSession();
+  const { status, error, retry, me } = useSession();
   if (status === 'loading') {
     return (
       <View style={styles.center}>
@@ -40,6 +40,7 @@ function Gate() {
   }
   return (
     <Stack
+      key={me?.id}
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: colors.bg },

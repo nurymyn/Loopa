@@ -12,6 +12,7 @@ import { videoRoutes } from './routes/videos.js';
 import { commentRoutes } from './routes/comments.js';
 import { userRoutes } from './routes/users.js';
 import { socialRoutes } from './routes/social.js';
+import { directMessageRoutes } from './routes/direct-messages.js';
 import { uploadRoutes } from './routes/upload.js';
 import { shareRoutes } from './routes/share.js';
 import { discoverRoutes } from './routes/discover.js';
@@ -67,6 +68,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
       await api.register(commentRoutes);
       await api.register(userRoutes);
       await api.register(socialRoutes);
+      await api.register(directMessageRoutes);
       await api.register(uploadRoutes);
       await api.register(discoverRoutes);
       await api.register(configRoutes);

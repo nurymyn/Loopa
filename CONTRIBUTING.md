@@ -19,8 +19,9 @@ docs: update HANDOFF next tasks
 
 ## Проверки перед pull request
 
+Запустите PostgreSQL по [инструкции](README.md#настройка-postgresql) и используйте отдельную тестовую базу. `seed` стирает её данные.
+
 ```bash
-docker compose up -d
 npm run migrate && npm run seed
 npm run check          # typecheck сервера и приложения + тесты API
 ```

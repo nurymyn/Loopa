@@ -2,9 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native';
 import { ApiError, api, describeError, setToken } from './api';
 import { KEYS, storage } from './storage';
-import type { Me, Video } from './types';
+import type { ConversationUnread, Me, Video } from './types';
 
 const UNREAD_POLL_MS = 30_000;
+const EMPTY_CHAT_UNREAD: ConversationUnread = { messages: 0, requests: 0 };
 
 interface Session {
   /** loading: restoring the saved token; signedOut: show login; error: API unreachable. */
@@ -24,6 +25,8 @@ interface Session {
   muted: boolean;
   setMuted: (m: boolean) => void;
   unreadCount: number;
+  chatUnread: ConversationUnread;
+  refreshChatUnread: () => void;
   refreshUnread: () => void;
   clearUnread: () => void;
 }
@@ -38,6 +41,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [lastPublished, setLastPublished] = useState<Video | null>(null);
   const [muted, setMutedState] = useState(false);
   const [unreadCount, setUnread] = useState(0);
+  const [chatUnread, setChatUnread] = useState(EMPTY_CHAT_UNREAD);
+  const sessionVersion = useRef(0);
   const statusRef = useRef(status);
   statusRef.current = status;
 
@@ -76,18 +81,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [attempt]);
 
   const signIn = useCallback(async (token: string, user: Me) => {
+    sessionVersion.current += 1;
     setToken(token);
-    await storage.set(KEYS.token, token).catch(() => {});
+    setUnread(0);
+    setChatUnread(EMPTY_CHAT_UNREAD);
     setMe(user);
     setStatus('ready');
+    await storage.set(KEYS.token, token).catch(() => {});
   }, []);
 
   const signOut = useCallback(async () => {
     await api.logout().catch(() => {});
     await storage.remove(KEYS.token).catch(() => {});
+    sessionVersion.current += 1;
     setToken(null);
     setMe(null);
     setUnread(0);
+    setChatUnread(EMPTY_CHAT_UNREAD);
     setStatus('signedOut');
   }, []);
 
@@ -106,23 +116,39 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const refreshUnread = useCallback(() => {
     if (statusRef.current !== 'ready') return;
+    const version = sessionVersion.current;
     api
       .unread()
-      .then((r) => setUnread(r.count))
+      .then((r) => { if (sessionVersion.current === version) setUnread(r.count); })
       .catch(() => {});
   }, []);
+
+  const refreshChatUnread = useCallback(() => {
+    if (statusRef.current !== 'ready') return;
+    const version = sessionVersion.current;
+    api.chatUnread().then((result) => {
+      if (sessionVersion.current === version) setChatUnread(result);
+    }).catch(() => {});
+  }, []);
+
+  const clearUnread = useCallback(() => setUnread(0), []);
 
   // Badge: poll while the app is in the foreground, and refresh on return.
   useEffect(() => {
     if (status !== 'ready') return;
-    refreshUnread();
-    const timer = setInterval(refreshUnread, UNREAD_POLL_MS);
-    const sub = AppState.addEventListener('change', (s) => s === 'active' && refreshUnread());
+    const refresh = () => {
+      if (AppState.currentState !== 'active') return;
+      refreshUnread();
+      refreshChatUnread();
+    };
+    refresh();
+    const timer = setInterval(refresh, UNREAD_POLL_MS);
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') refresh(); });
     return () => {
       clearInterval(timer);
       sub.remove();
     };
-  }, [status, me?.id, refreshUnread]);
+  }, [status, me?.id, refreshUnread, refreshChatUnread]);
 
   const value = useMemo<Session>(
     () => ({
@@ -139,10 +165,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       muted,
       setMuted,
       unreadCount,
+      chatUnread,
       refreshUnread,
-      clearUnread: () => setUnread(0),
+      refreshChatUnread,
+      clearUnread,
     }),
-    [status, error, me, signIn, signOut, switchAccount, lastPublished, muted, setMuted, unreadCount, refreshUnread],
+    [status, error, me, signIn, signOut, switchAccount, lastPublished, muted, setMuted, unreadCount, chatUnread, refreshUnread, refreshChatUnread, clearUnread],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

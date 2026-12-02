@@ -80,7 +80,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (!config.devAuth) throw forbidden('Dev login is disabled');
     const handle = normaliseHandle(req.body?.handle);
     if (!handle) throw badRequest('handle is required');
-    const { rows } = await pool.query<UserRow>(`SELECT ${USER_COLUMNS} FROM users u WHERE u.handle = $1`, [handle]);
+    const { rows } = await pool.query<UserRow>(`SELECT ${USER_COLUMNS} FROM users u WHERE u.handle = $1 AND u.is_demo_account`, [handle]);
     const user = rows[0];
     if (!user) throw notFound(`No user @${handle}`);
     return { token: await issueToken(pool, user.id), user: meDto(user, req) };
@@ -89,7 +89,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   /** Seeded accounts, for the dev account switcher in the app. */
   app.get('/auth/dev-accounts', async (req) => {
     if (!config.devAuth) throw forbidden('Dev login is disabled');
-    const { rows } = await pool.query<UserRow>(`SELECT ${USER_COLUMNS} FROM users u ORDER BY u.id LIMIT 50`);
+    const { rows } = await pool.query<UserRow>(`SELECT ${USER_COLUMNS} FROM users u WHERE u.is_demo_account ORDER BY u.id LIMIT 50`);
     return { items: rows.map((r) => toUserSummary(r, baseUrl(req))) };
   });
 
