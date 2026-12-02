@@ -469,15 +469,27 @@ describe('Loopa publishing, playback and conversations', () => {
     assert.equal(post.body.paired.id, right.id);
   });
 
+  async function acceptedConversation(): Promise<number> {
+    const opened = await as(owner, 'POST', '/api/conversations', { recipientId: friend.id });
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    if (opened.body.status === 'pending') {
+      const ready = await as(friend, 'POST', '/api/conversations/' + opened.body.id + '/respond', { accept: true });
+      assert.equal(ready.body.status, 'accepted');
+    }
+    return opened.body.id;
+  }
+
   it('restricts chat and lets only the host change shared playback', async () => {
-    const opened = await as(owner, 'POST', '/api/chats', { handle: friend.handle });
-    assert.equal(opened.status, 201, JSON.stringify(opened.body));
-    const chat = '/api/chats/' + opened.body.id;
-    const openedAgain = await as(friend, 'POST', '/api/chats', { handle: owner.handle });
-    assert.equal(openedAgain.body.id, opened.body.id);
-    assert.equal((await as(outsider, 'GET', chat + '/messages')).status, 404);
-    assert.equal((await as(owner, 'POST', chat + '/messages', { body: 'Смотрим вместе' })).status, 201);
-    assert.equal((await as(friend, 'GET', chat + '/messages?q=вместе')).body.items.length, 1);
+    const opened = await as(owner, 'POST', '/api/conversations', { recipientId: friend.id });
+    assert.equal(opened.body.status, 'pending');
+    assert.equal((await as(owner, 'PUT', '/api/conversations/' + opened.body.id + '/watch', { videoId: 1 })).status, 403);
+    const id = await acceptedConversation();
+    const chat = '/api/conversations/' + id;
+    const reopened = await as(friend, 'POST', '/api/conversations', { recipientId: owner.id });
+    assert.equal(reopened.body.id, id);
+    assert.equal((await as(outsider, 'GET', chat)).status, 404);
+    assert.equal((await as(owner, 'POST', chat + '/messages', { body: 'Смотрим вместе', clientId: 'feature-test-text-1' })).status, 201);
+    assert.equal((await as(friend, 'GET', chat + '?q=вместе')).body.items.length, 1);
     const started = await as(owner, 'PUT', chat + '/watch', { videoId: 1 });
     assert.equal(started.status, 200, JSON.stringify(started.body));
     assert.equal((await as(friend, 'PATCH', chat + '/watch', { positionMs: 3000, playing: true })).status, 403);
@@ -489,12 +501,16 @@ describe('Loopa publishing, playback and conversations', () => {
   });
 
   it('persists and searches a voice transcript and limits access to timed reactions', async (t) => {
-    const { body: { id } } = await as(owner, 'POST', '/api/chats', { handle: friend.handle });
+    const id = await acceptedConversation();
     const voice = new FormData();
     voice.set('audio', new Blob(['sample'], { type: 'audio/wav' }), 'sound.wav');
-    const chat = '/api/chats/' + id;
-    const sent = await uploadPart(chat + '/messages', voice, owner);
+    const chat = '/api/conversations/' + id;
+    voice.set('clientId', 'feature-test-voice-1');
+    const sent = await uploadPart(chat + '/voice', voice, owner);
     assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    const repeated = await uploadPart(chat + '/voice', voice, owner);
+    assert.equal(repeated.status, 200);
+    assert.equal(repeated.body.id, sent.body.id);
     const uri = new URL(sent.body.audioUrl);
     assert.equal((await app.inject({ url: uri.pathname })).statusCode, 404);
     assert.equal((await app.inject({ url: uri.pathname + uri.search })).statusCode, 200);
@@ -512,7 +528,7 @@ describe('Loopa publishing, playback and conversations', () => {
       const result = await as(friend, 'POST', transcriptUrl);
       assert.equal(result.status, 200, JSON.stringify(result.body));
       assert.equal(result.body.transcript, 'Встречаемся утром');
-      assert.equal((await as(owner, 'GET', chat + '/messages?q=утром')).body.items[0].id, sent.body.id);
+      assert.equal((await as(owner, 'GET', chat + '?q=утром')).body.items[0].id, sent.body.id);
     } finally {
       if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
       else process.env.OPENAI_API_KEY = originalKey;

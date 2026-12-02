@@ -66,7 +66,7 @@ export default function VideoToolsScreen() {
           ) : video.allowDuets && !video.duet ? <FeatureButton label="Записать дуэт" icon="videocam-outline"
             onPress={() => router.push({ pathname: '/record', params: { duetSourceId: id } })} /> : null}
           <FeatureButton label="Смотреть вместе" icon="people-outline"
-            onPress={() => router.push({ pathname: '/chats', params: { videoId: id } })} />
+            onPress={() => router.push({ pathname: '/messages/new', params: { watchVideoId: id } })} />
         </View>
       ) : null}
       {video && original && !owner ? (

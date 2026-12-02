@@ -164,22 +164,6 @@ export interface RevealPair {
   revealedVideoId: number | null;
 }
 
-export interface Chat {
-  id: number;
-  peer: UserSummary;
-  preview: string | null;
-  updatedAt: string;
-}
-
-export interface Message {
-  id: number;
-  senderId: number;
-  body: string | null;
-  audioUrl: string | null;
-  transcript: string | null;
-  createdAt: string;
-}
-
 export interface WatchRoom {
   video: Video;
   hostId: number;
@@ -201,4 +185,34 @@ export interface TimedReaction {
 export interface HashtagHit {
   tag: string;
   videos: number;
+}
+
+export type ConversationBox = 'chats' | 'requests';
+
+export interface DirectMessage {
+  id: number;
+  senderId: number;
+  body: string;
+  audioUrl?: string | null;
+  transcript?: string | null;
+  createdAt: string;
+}
+
+export interface DirectConversation {
+  id: number;
+  person: UserSummary;
+  status: 'pending' | 'accepted' | 'declined';
+  requestedByMe: boolean;
+  updatedAt: string;
+  lastMessage: DirectMessage | null;
+  unreadCount: number;
+}
+
+export interface ConversationThread extends Page<DirectMessage> {
+  conversation: DirectConversation;
+}
+
+export interface ConversationUnread {
+  messages: number;
+  requests: number;
 }

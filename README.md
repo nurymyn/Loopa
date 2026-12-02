@@ -10,7 +10,7 @@ Loopa — приложение коротких вертикальных вид�
 настоящая камера, аккаунты с паролем, репосты, страницы хэштегов и звуков, тесты и CI.
 Соответствие шагам гайда — в [docs/GUIDE-MAPPING.md](docs/GUIDE-MAPPING.md).
 
-| Лента | Комментарии | Профиль | Входящие | Публикация |
+| Лента | Комментарии | Профиль | Уведомления | Публикация |
 |---|---|---|---|---|
 | ![Лента](docs/screenshots/feed.jpg) | ![Комментарии](docs/screenshots/comments.jpg) | ![Профиль](docs/screenshots/profile.jpg) | ![Входящие](docs/screenshots/inbox.jpg) | ![Публикация](docs/screenshots/publish.jpg) |
 
@@ -38,8 +38,9 @@ Loopa — приложение коротких вертикальных вид�
   Опубликованное видео первым появляется в «Для вас» и в профиле.
 - **Аккаунты.** Регистрация и вход по @нику и паролю. Кнопка «Войти как демо» для проверки. Два телефона — два
   разных человека, которые видят лайки и комментарии друг друга.
-- **Входящие.** Лайки, комментарии, ответы, подписки (с кнопкой «Взаимно»), репосты. Красный счётчик
-  непрочитанного на вкладке, при открытии всё помечается прочитанным.
+- **Сообщения.** Вкладка содержит личные чаты, запросы и уведомления о лайках, комментариях, подписках и репостах.
+  Откройте новый чат и найдите человека по имени или нику. Пользователи со взаимной подпиской могут писать сразу.
+  Остальные сначала отправляют запрос без текста. Отклонённый запрос нельзя отправить повторно.
 - **Друзья.** «Ваши подписки» и «Рекомендуемые аккаунты».
 - **Поиск.** По людям, подписям, звукам и #хэштегам, недавние запросы. Страница хэштега и страница звука.
 - **«Для вас».** Простой алгоритм: теги видео (еда, юмор, природа, танцы, техника), учитываются лайки и
@@ -48,7 +49,6 @@ Loopa — приложение коротких вертикальных вид�
 - Везде, где есть списки, работает «потяни, чтобы обновить» и подгрузка при прокрутке (кроме экранов «Друзья»
   и «Поиск», там списки короткие и приходят целиком).
 - Если сервер недоступен, приложение показывает понятное сообщение с кнопкой «Повторить», а не падает.
-
 
 ## Новые возможности
 
@@ -83,7 +83,7 @@ Loopa — приложение коротких вертикальных вид�
 | Поиск | Экран поиска | Люди, подписи, хэштеги, звуки, недавние запросы, страницы хэштегов и звуков |
 | Уведомления | Экран со списком | Реальные события от других людей, счётчик непрочитанного |
 | Профиль | Видео, лайки, сохранённые | Плюс репосты, фото профиля, редактирование, списки подписчиков |
-| Тесты и CI | Нет | 20 тестов API на настоящем PostgreSQL, проверка типов, GitHub Actions |
+| Тесты и CI | Нет | Тесты API на настоящем PostgreSQL, проверка типов, GitHub Actions |
 
 ## Как это устроено
 
@@ -117,8 +117,7 @@ Loopa — приложение коротких вертикальных вид�
 
 1. **Установите программы** (один раз):
    - [Node.js 22 LTS](https://nodejs.org/);
-   - [Docker Desktop](https://www.docker.com/products/docker-desktop/) — в нём будет работать PostgreSQL.
-     Docker не обязателен: можно поставить PostgreSQL 16 прямо на компьютер, см. [PostgreSQL без Docker](#postgresql-без-docker);
+   - [PostgreSQL 16](https://www.postgresql.org/download/) — база данных. Настройка описана в разделе [Настройка PostgreSQL](#настройка-postgresql);
    - [ffmpeg](https://ffmpeg.org/download.html) — нужен, чтобы скачать демо-видео
      (macOS: `brew install ffmpeg`, Windows: `winget install ffmpeg`, Ubuntu: `sudo apt install ffmpeg`);
    - на телефон — приложение **Expo Go** из App Store или Google Play.
@@ -130,15 +129,14 @@ Loopa — приложение коротких вертикальных вид�
    ```
    Без git: на странице репозитория нажмите зелёную кнопку **Code → Download ZIP**, распакуйте архив и откройте
    терминал в распакованной папке `Loopa-main`, затем выполните `npm run setup`.
-3. **Запустите базу данных и подготовьте её.** Перед `docker compose up -d` Docker Desktop должен быть запущен.
-   Если PostgreSQL установлен без Docker, пропустите строку `docker compose up -d`.
+3. **Настройте PostgreSQL и подготовьте базу.** Создайте пользователя и базу `loopa` по [инструкции](#настройка-postgresql), затем выполните из корня проекта:
    ```bash
-   docker compose up -d          # PostgreSQL 16 в Docker
    npm run media                 # скачать 10 демо-роликов (один раз)
    npm run migrate
    npm run seed
    ```
-   `seed` стирает все данные в базе и заливает демо-данные заново.
+   `seed` стирает все данные в базе и заливает демо-данные заново. При обновлении уже работающей базы
+   достаточно `npm run migrate`, чтобы добавить таблицы чата и сохранить существующие данные.
 4. **Запустите сервер** (окно терминала не закрывайте):
    ```bash
    npm run dev
@@ -169,11 +167,7 @@ Loopa — приложение коротких вертикальных вид�
 Для `curl` есть готовый токен: `Authorization: Bearer demo-token`. На публичном сервере ставьте `DEV_AUTH=false`
 и не запускайте `seed`.
 
-**API в Docker вместо `npm run dev`:** `docker compose --profile api up -d --build`.
-
-### PostgreSQL без Docker
-
-Docker нужен только для PostgreSQL 16. PostgreSQL, установленный прямо на компьютер, работает так же.
+### Настройка PostgreSQL
 
 На Windows:
 
@@ -187,8 +181,7 @@ Docker нужен только для PostgreSQL 16. PostgreSQL, установ�
    CREATE USER loopa WITH PASSWORD 'loopa';
    CREATE DATABASE loopa OWNER loopa;
    ```
-4. Продолжайте быстрый старт с шага 3, но без `docker compose up -d`: `npm run media`, `npm run migrate`,
-   `npm run seed`, затем `npm run dev`.
+4. Продолжайте быстрый старт с шага 3: `npm run media`, `npm run migrate`, `npm run seed`, затем `npm run dev`.
 
 На macOS и Linux подойдёт любой PostgreSQL 16 с пользователем, паролем и базой `loopa`. Другие данные
 подключения укажите в `DATABASE_URL` в `server/.env` (скопируйте `server/.env.example`).
@@ -198,7 +191,6 @@ Docker нужен только для PostgreSQL 16. PostgreSQL, установ�
 | Команда (из корня) | Что делает |
 |---|---|
 | `npm run setup` | Ставит зависимости сервера и приложения |
-| `docker compose up -d` | Поднимает PostgreSQL 16 в Docker (без Docker не нужна) |
 | `npm run media` | Скачивает демо-ролики с Mixkit в `media/` (нужен ffmpeg) |
 | `npm run migrate` | Применяет новые миграции из `server/migrations/` |
 | `npm run seed` | Стирает данные и заливает демо-данные |
@@ -229,7 +221,6 @@ Loopa/
 │   └── test/               тесты API
 ├── media/                  manifest.json, CREDITS.md (сами ролики скачивает npm run media)
 ├── docs/                   ARCHITECTURE, DATABASE, HANDOFF, GUIDE-MAPPING, screenshots/
-├── docker-compose.yml
 ├── AGENTS.md               инструкция для ИИ-агентов (на английском)
 └── .github/workflows/ci.yml
 ```
@@ -259,8 +250,12 @@ Loopa/
 | `POST`/`DELETE /users/:handle/follow` | Подписаться / отписаться |
 | `GET /friends` | Мои подписки и рекомендуемые аккаунты |
 | `GET /inbox`, `GET /inbox/unread`, `POST /inbox/read` | Уведомления, счётчик, «прочитано» |
+| `GET /conversations?box=`, `GET /conversations/unread` | Список чатов (`chats`) или запросов (`requests`), число непрочитанных сообщений и входящих запросов |
+| `POST /conversations`, `POST /conversations/:id/respond` | Открыть чат или отправить запрос (`recipientId`), принять или отклонить запрос (`accept`) |
+| `GET /conversations/:id` | Сообщения диалога. `cursor` читает историю, `after` загружает новые сообщения, `q` ищет по тексту и расшифровкам |
+| `POST /conversations/:id/messages`, `POST /conversations/:id/read` | Отправить текст (`body`, `clientId`), пометить входящие сообщения до `throughId` прочитанными |
 | `GET /config` | Лимит загрузки видео: `{ maxUploadMb }` |
-| `GET /search?q=`, `GET /hashtags/:tag`, `GET /sounds?name=` | Поиск, хэштег, звук |
+| `GET /search?q=`, `GET /hashtags/:tag`, `GET /sounds?name=` | Поиск (`scope=people` ограничивает его людьми), хэштег, звук |
 
 ### Публикации, студия и чаты
 
@@ -274,9 +269,8 @@ Loopa/
 | `GET /me/collaborations`, `PUT/DELETE /videos/:id/collaborator` | Приглашения, принятие и отказ от соавторства |
 | `POST /videos/:id/quote`, `GET/POST /videos/:id/reactions` | Репост с подписью и реакции на секунде ролика |
 | `GET/POST /me/reveal-pairs`, `PUT /me/reveal-pairs/:id/confirm` | Парные публикации и подтверждение раскрытия |
-| `GET/POST /chats`, `GET/POST /chats/:id/messages` | Личные чаты, поиск и отправка сообщений |
-| `POST /chats/:id/messages/:message/transcript` | Расшифровка голосового после подтверждения в приложении |
-| `GET/PUT/PATCH/DELETE /chats/:id/watch` | Состояние, старт, синхронизация и завершение совместного просмотра |
+| `POST /conversations/:id/voice`, `POST /conversations/:id/messages/:message/transcript` | Голосовое и сохранение расшифровки |
+| `GET/PUT/PATCH/DELETE /conversations/:id/watch` | Синхронный просмотр в принятых чатах |
 
 Параметры публикации передаются в JSON-поле multipart `options`.
 
@@ -286,6 +280,37 @@ Loopa/
 
 Таблицы: `users`, `auth_tokens`, `follows`, `videos`, `tags`, `video_tags`, `likes`, `saves`, `reposts`,
 `shares`, `views`, `comments`, `comment_likes`, `notifications`, `schema_migrations`. Счётчики лайков,
+комментариев, сохранений, репостов и просмотров хранятся в `videos` и обновляются триггерами.
+Подробно — [docs/DATABASE.md](docs/DATABASE.md).
+
+## Что упрощено
+
+- **Рекомендации** — понятная формула, а не машинное обучение. Описана в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Модерации нет**: любой вошедший может публиковать и комментировать, жалоб и блокировок нет.
+- **Видео не перекодируются** при загрузке: файл хранится как есть, превью делается ffmpeg, если он установлен.
+  Хранилище — папка на диске сервера, не облако.
+- **Токены входа не истекают**, сброса пароля нет.
+- **Ссылка `loopa://`** на веб-странице видео открывает приложение только в отдельной сборке (EAS Build),
+  в Expo Go она не работает.
+- **Счётчики демо-данных** (например, 124.5K лайков) заданы в `seed` как стартовые числа. Реальные лайки
+  прибавляются к ним.
+- **Интерфейс только на русском**, тексты пока написаны прямо в экранах.
+
+## Планы
+
+Следующие задачи по приоритету и критерии готовности — в [docs/HANDOFF.md](docs/HANDOFF.md).
+Кратко: тексты интерфейса в одно место и переключатель языка (ru/kk/en), проверка на реальных телефонах,
+сброс пароля и срок жизни токенов, перекодирование видео и облачное хранилище, модерация.
+
+## Лицензия
+
+Код — MIT, см. [LICENSE](LICENSE). Демо-ролики — Mixkit Stock Video Free License, список источников в
+[media/CREDITS.md](media/CREDITS.md); в git их нет, `npm run media` скачивает их с Mixkit.Вне `/api` доступны `GET /health`, `GET /v/:id` (веб-страница видео), `/media/seed/*` и `/media/uploads/*` (старые публичные файлы). Новые медиа выдаются через `/media/videos`, `/media/messages` и `/media/reactions`.
+
+## Данные
+
+Таблицы: `users`, `auth_tokens`, `follows`, `videos`, `tags`, `video_tags`, `likes`, `saves`, `reposts`,
+`shares`, `views`, `comments`, `comment_likes`, `notifications`, `direct_conversations`, `direct_messages`, `schema_migrations`. Счётчики лайков,
 комментариев, сохранений, репостов и просмотров хранятся в `videos` и обновляются триггерами.
 Подробно — [docs/DATABASE.md](docs/DATABASE.md).
 

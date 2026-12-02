@@ -16,24 +16,25 @@ export const discoverRoutes: FastifyPluginAsync = async (app) => {
    * Substring match with ILIKE; pg_trgm indexes keep it fast. A query that
    * starts with '#' searches hashtags only.
    */
-  app.get<{ Querystring: { q?: string } }>('/search', async (req) => {
+  app.get<{ Querystring: { q?: string; scope?: string } }>('/search', async (req) => {
     const raw = String(req.query.q ?? '').trim();
     if (!raw) return { users: [], videos: [], hashtags: [] };
-    const tagOnly = raw.startsWith('#');
+    const peopleOnly = req.query.scope === 'people';
+    const tagOnly = !peopleOnly && raw.startsWith('#');
     const q = raw.replace(/^[#@]/, '');
     if (!q) return { users: [], videos: [], hashtags: [] };
     const pattern = likePattern(q);
     const base = baseUrl(req);
 
-    const hashtags = await pool.query<{ tag: string; videos: number }>(
+    const hashtags = peopleOnly ? [] : (await pool.query<{ tag: string; videos: number }>(
       `SELECT lower(m[1]) AS tag, count(DISTINCT v.id)::int AS videos
        FROM visible_videos($2) v, regexp_matches(v.caption, '#([^[:space:]#.,!?;:()"«»]+)', 'g') AS m
        WHERE v.kind = 'video' AND m[1] ILIKE $1
        GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10`,
       [pattern, req.userId],
-    );
+    )).rows;
     if (tagOnly) {
-      return { users: [], videos: [], hashtags: hashtags.rows };
+      return { users: [], videos: [], hashtags };
     }
     const users = await pool.query<PersonRow>(
       `${PERSON_SELECT}
@@ -41,6 +42,7 @@ export const discoverRoutes: FastifyPluginAsync = async (app) => {
        ORDER BY follower_count DESC, u.id LIMIT 20`,
       [req.userId, pattern],
     );
+    if (peopleOnly) return { users: users.rows.map((r) => toPerson(r, base)), videos: [], hashtags: [] };
     const videos = await queryVideos(
       pool,
       req.userId,
@@ -50,7 +52,7 @@ export const discoverRoutes: FastifyPluginAsync = async (app) => {
       [pattern],
       base,
     );
-    return { users: users.rows.map((r) => toPerson(r, base)), videos, hashtags: hashtags.rows };
+    return { users: users.rows.map((r) => toPerson(r, base)), videos, hashtags };
   });
 
   /** Hashtag page: videos whose caption has #tag or that carry the tag. Most liked first. */

@@ -19,7 +19,8 @@ import { configRoutes } from './routes/config.js';
 import { pool } from './db.js';
 import { privateMediaDir } from './lib/private-media.js';
 import { reactionRoutes, reactionAudioRoutes } from './routes/reactions.js';
-import { chatRoutes, chatAudioRoutes } from './routes/chats.js';
+import { directMessageRoutes } from './routes/direct-messages.js';
+import { conversationMediaRoutes, conversationAudioRoutes } from './routes/conversation-media.js';
 import { revealRoutes } from './routes/reveal.js';
 import { studioRoutes } from './routes/studio.js';
 import { videoMediaRoutes } from './routes/video-media.js';
@@ -79,14 +80,15 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
       await api.register(configRoutes);
       await api.register(studioRoutes);
       await api.register(revealRoutes);
-      await api.register(chatRoutes);
+      await api.register(directMessageRoutes);
+      await api.register(conversationMediaRoutes);
       await api.register(reactionRoutes);
     },
     { prefix: '/api' },
   );
   await app.register(shareRoutes);
   await app.register(videoMediaRoutes);
-  await app.register(chatAudioRoutes);
+  await app.register(conversationAudioRoutes);
   await app.register(reactionAudioRoutes);
 
   return app;

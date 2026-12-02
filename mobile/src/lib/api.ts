@@ -2,7 +2,8 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import type {
   HashtagHit,
-  Analytics, Chat, LoopMap, Message, Poll, PublishOptions, RevealPair, TimedReaction, WatchRoom,
+  ConversationBox, ConversationThread, ConversationUnread, DirectConversation, DirectMessage,
+  Analytics, LoopMap, Poll, PublishOptions, RevealPair, TimedReaction, WatchRoom,
   ProfileTab,
   Comment,
   Counters,
@@ -202,19 +203,32 @@ export const api = {
   revealPairs: (cursor?: string | null) => request<Page<RevealPair>>('GET', '/me/reveal-pairs' + q({ cursor })),
   createReveal: (handle: string, topic: string) => request<RevealPair>('POST', '/me/reveal-pairs', { handle, topic }),
   confirmReveal: (id: number) => request<RevealPair>('PUT', '/me/reveal-pairs/' + id + '/confirm'),
-  chats: (cursor?: string | null) => request<Page<Chat>>('GET', '/chats' + q({ cursor })),
-  openChat: (handle: string) => request<{ id: number }>('POST', '/chats', { handle }),
-  messages: (id: number, cursor?: string | null, search?: string) =>
-    request<Page<Message> & { peer: { handle: string; displayName: string } }>('GET', '/chats/' + id + '/messages' + q({ cursor, q: search })),
-  sendMessage: (id: number, body: string) => request<Message>('POST', '/chats/' + id + '/messages', { body }),
-  sendVoice: (id: number, file: UploadFile) => upload<Message>('/chats/' + id + '/messages', 'audio', file, {}, () => {}),
-  transcribe: (id: number, message: number) =>
-    request<Message>('POST', '/chats/' + id + '/messages/' + message + '/transcript', undefined, 45_000),
-  watch: (id: number) => request<{ room: WatchRoom | null }>('GET', '/chats/' + id + '/watch'),
-  startWatch: (id: number, videoId: number) => request<{ room: WatchRoom }>('PUT', '/chats/' + id + '/watch', { videoId }),
-  syncWatch: (id: number, positionMs: number, playing: boolean) =>
-    request<{ room: WatchRoom }>('PATCH', '/chats/' + id + '/watch', { positionMs, playing }),
-  stopWatch: (id: number) => request<{ room: null }>('DELETE', '/chats/' + id + '/watch'),
+  chatList: (box: ConversationBox, cursor?: string | null) =>
+    request<Page<DirectConversation>>('GET', `/conversations${q({ box, cursor })}`),
+  chatUnread: () => request<ConversationUnread>('GET', '/conversations/unread'),
+  openChat: (recipientId: number) =>
+    request<DirectConversation>('POST', '/conversations', { recipientId }),
+  chatThread: (id: string, options: { cursor?: string | null; after?: number; q?: string } = {}) =>
+    request<ConversationThread>('GET', `/conversations/${encodeURIComponent(id)}${q(options)}`),
+  respondToChat: (id: string, accept: boolean) =>
+    request<DirectConversation>('POST', `/conversations/${encodeURIComponent(id)}/respond`, { accept }),
+  sendMessage: (id: string, body: string, clientId: string) =>
+    request<DirectMessage>('POST', `/conversations/${encodeURIComponent(id)}/messages`, { body, clientId }),
+  markChatRead: (id: string, throughId: number) =>
+    request<{ marked: number }>('POST', `/conversations/${encodeURIComponent(id)}/read`, { throughId }),
+  searchChatPeople: (text: string) =>
+    request<{ users: Person[] }>('GET', `/search${q({ q: text, scope: 'people' })}`),
+
+  sendVoice: (id: string, file: UploadFile, clientId: string) =>
+    upload<DirectMessage>('/conversations/' + encodeURIComponent(id) + '/voice', 'audio', file, { clientId }, () => {}),
+  transcribe: (id: string, message: number) =>
+    request<DirectMessage>('POST', '/conversations/' + encodeURIComponent(id) + '/messages/' + message + '/transcript', undefined, 45_000),
+  watch: (id: string) => request<{ room: WatchRoom | null }>('GET', '/conversations/' + encodeURIComponent(id) + '/watch'),
+  startWatch: (id: string, videoId: number) =>
+    request<{ room: WatchRoom }>('PUT', '/conversations/' + encodeURIComponent(id) + '/watch', { videoId }),
+  syncWatch: (id: string, positionMs: number, playing: boolean) =>
+    request<{ room: WatchRoom }>('PATCH', '/conversations/' + encodeURIComponent(id) + '/watch', { positionMs, playing }),
+  stopWatch: (id: string) => request<{ room: null }>('DELETE', '/conversations/' + encodeURIComponent(id) + '/watch'),
   reactions: (id: number) => request<{ items: TimedReaction[] }>('GET', '/videos/' + id + '/reactions'),
   sendReaction: (id: number, positionMs: number, kind: 'text' | 'sticker', body: string) =>
     request<{ items: TimedReaction[] }>('POST', '/videos/' + id + '/reactions', { positionMs, kind, body }),

@@ -13,19 +13,21 @@ PostgreSQL 16. Других хранилищ данных нет: всё, что
 |---|---|
 | `001_init.sql` | Пользователи, токены, подписки, теги, видео, лайки, избранное, «поделиться», просмотры, комментарии, лайки комментариев, уведомления, триггеры счётчиков, 5 тегов |
 | `002_accounts_reposts.sql` | Пароли и фото профиля, токены хранятся как SHA-256, таблица репостов, тип уведомления `repost`, индекс по звуку |
+| `003_direct_messages.sql` | Личные диалоги, запросы, текстовые сообщения и метка демо-аккаунта |
 
 Правило: миграцию, которая уже попала в `main`, не редактируют. Нужно изменение — новая миграция со
 следующим номером.
 
+Сначала запустите PostgreSQL и создайте базу по [инструкции](../README.md#настройка-postgresql).
+
 ```bash
-docker compose up -d     # PostgreSQL на localhost:5432, пользователь/пароль/база: loopa/loopa/loopa
 npm run migrate          # из корня репозитория
 npm run seed             # СТИРАЕТ все данные и заливает демо-набор
 ```
 
 Строка подключения — `DATABASE_URL` (по умолчанию `postgres://loopa:loopa@localhost:5432/loopa`).
-Посмотреть базу руками: `docker compose exec db psql -U loopa loopa`. Без Docker: `psql -U loopa loopa`
-(на Windows — SQL Shell (psql) из меню «Пуск», пользователь и база `loopa`).
+Посмотреть базу руками: `psql -h localhost -U loopa -d loopa`.
+На Windows можно открыть SQL Shell (psql) из меню «Пуск» и выбрать пользователя и базу `loopa`.
 
 В pgAdmin 4 (на Windows ставится вместе с PostgreSQL): Servers → PostgreSQL 16
 (пароль пользователя `postgres`, заданный при установке) → Databases → loopa → Schemas → public → Tables, правый клик по таблице → View/Edit Data → All Rows.
@@ -52,11 +54,15 @@ npm run seed             # СТИРАЕТ все данные и заливае�
 | `comments` | Комментарии и ответы | `video_id`, `author_id`, `parent_id` (NULL — верхний уровень), `body` (1–500), `like_count`, `reply_count` |
 | `comment_likes` | Лайки комментариев | PK `(user_id, comment_id)` |
 | `notifications` | «Входящие» | `recipient_id`, `actor_id`, `type` (`like`, `comment`, `reply`, `follow`, `repost`), `video_id`, `comment_id`, `read_at` |
+| `direct_conversations` | Диалоги и запросы | Уникальная пара `(user_low_id, user_high_id)`, `requested_by`, `status` (`pending`, `accepted`, `declined`), `updated_at` |
+| `direct_messages` | Текст личных сообщений | `conversation_id`, `sender_id`, `client_id`, `body` (1–2000), `created_at`, `read_at` |
 | `schema_migrations` | Применённые миграции | `name`, `applied_at` |
 
 Удаление пользователя или видео каскадно удаляет всё связанное (`ON DELETE CASCADE`), кроме `shares` и
 `views`, где `user_id` становится NULL — статистика видео сохраняется.
 
+Демо-вход проверяет `users.is_demo_account`. Повтор запроса отправки с теми же диалогом, автором и `client_id`
+не создаёт вторую строку. Сервер проверяет, что автор сообщения входит в пару участников.
 
 ## Публикации и переписка
 
@@ -69,7 +75,7 @@ npm run seed             # СТИРАЕТ все данные и заливае�
 | `video_collaborators` | Приглашённый соавтор и время принятия |
 | `loop_branches` | Родительский ролик, продолжение и подпись варианта |
 | `reveal_pairs` | Участники, скрытые ролики и два подтверждения раскрытия |
-| `conversations`, `chat_messages` | Двусторонние чаты, тексты, голосовые и сохранённые расшифровки |
+| `direct_messages.audio_path`, `transcript` | Голосовое сообщение и его сохранённая расшифровка. Для текстовых сообщений эти поля пусты |
 | `watch_rooms`, `timed_reactions` | Состояние синхронного просмотра и реакции друзей на секунде ролика |
 
 ## Счётчики и триггеры
@@ -108,6 +114,8 @@ npm run seed             # СТИРАЕТ все данные и заливае�
 | `notifications_recipient_idx (recipient_id, created_at DESC, id DESC)` | «Входящие» |
 | `notifications_unread_idx (recipient_id) WHERE read_at IS NULL` | Счётчик непрочитанного |
 | `auth_tokens_user_idx (user_id)` | Токены пользователя |
+| `direct_conversations_low_idx`, `direct_conversations_high_idx` | Чаты и запросы для каждого из двух участников |
+| `direct_messages_conversation_idx`, `direct_messages_unread_idx` | История диалога и его непрочитанные сообщения |
 
 ## Демо-данные
 
