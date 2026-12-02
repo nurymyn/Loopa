@@ -48,5 +48,5 @@ export function usePaged<T>(fetchPage: (cursor: string | null) => Promise<Page<T
     }
   }, [fetchPage]);
 
-  return { items, setItems, error, refreshing, loadingMore, reload, refresh, loadMore };
+  return { items, setItems, error, refreshing, loadingMore, reload, refresh, loadMore, hasMore: cursor.current !== null };
 }

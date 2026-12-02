@@ -72,7 +72,7 @@ export function ShareSheet({ video, isMine, onClose, onUpdate }: Props) {
       <View style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={styles.grabber} />
         <Text style={styles.title}>Поделиться</Text>
-        <View style={styles.row}>
+        {video.visibility === 'public' ? <View style={styles.row}>
           {!isMine ? (
             <Option
               icon={video.repostedByMe ? 'repeat' : 'repeat-outline'}
@@ -83,7 +83,7 @@ export function ShareSheet({ video, isMine, onClose, onUpdate }: Props) {
           ) : null}
           <Option icon="share-outline" label="Поделиться…" onPress={shareNative} />
           <Option icon="link-outline" label="Скопировать ссылку" onPress={copy} />
-        </View>
+        </View> : <Text style={styles.note}>Эта публикация доступна близким друзьям.</Text>}
         {note ? <Text style={styles.note}>{note}</Text> : null}
       </View>
     </Modal>

@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions, useMicrophonePermissions, type CameraType } from 'expo-camera';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { api, describeError } from '../lib/api';
 import { RecordRing } from '../components/RecordRing';
 import { MAX_VIDEO_SECONDS, pickVideoFromLibrary } from '../lib/pickVideo';
 import { colors, font, radius, space } from '../theme';
@@ -18,6 +20,23 @@ const COUNTDOWN = 3;
  */
 export default function RecordScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ duetSourceId?: string; kind?: string; replyCommentId?: string; loopParentId?: string; revealPairId?: string }>();
+  const duetId = Number(params.duetSourceId ?? 0);
+  const duetPlayer = useVideoPlayer(null, (p) => { p.muted = true; });
+  const [captureError, setCaptureError] = useState('');
+  const [duetReady, setDuetReady] = useState(false);
+
+  useEffect(() => {
+    if (!duetId) return;
+    let live = true;
+    api.video(duetId).then(async (source) => {
+      if (!live) return;
+      if (!source.allowDuets || source.duet) throw new Error('Автор закрыл дуэты для этого видео');
+      await duetPlayer.replaceAsync(source.videoUrl);
+      if (live) setDuetReady(true);
+    }).catch((err) => { if (live) setCaptureError(err instanceof Error ? err.message : describeError(err)); });
+    return () => { live = false; };
+  }, [duetId, duetPlayer]);
   const insets = useSafeAreaInsets();
   const camera = useRef<ComponentRef<typeof CameraView>>(null);
   const [camPerm, requestCam] = useCameraPermissions();
@@ -54,12 +73,14 @@ export default function RecordScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [countdown]);
 
-  const toPublish = (uri: string) => router.replace({ pathname: '/publish', params: { uri } });
+  const toPublish = (uri: string) => router.replace({ pathname: '/publish', params: { ...params, uri } });
 
   const startRecording = async () => {
     if (!camera.current || recording) return;
+    setCaptureError('');
     setRecording(true);
     setElapsed(0);
+    if (duetId) { duetPlayer.currentTime = 0; duetPlayer.play(); }
     startedAt.current = Date.now();
     try {
       const result = await camera.current.recordAsync({ maxDuration: MAX_VIDEO_SECONDS });
@@ -67,6 +88,9 @@ export default function RecordScreen() {
       if (result?.uri) toPublish(result.uri);
     } catch {
       setRecording(false);
+      setCaptureError('Не удалось записать видео. Проверьте камеру и попробуйте ещё раз.');
+    } finally {
+      if (duetId) duetPlayer.pause();
     }
   };
 
@@ -118,9 +142,10 @@ export default function RecordScreen() {
 
   return (
     <View style={styles.screen}>
+      {duetId ? <VideoView player={duetPlayer} style={styles.duetSource} contentFit="cover" nativeControls={false} /> : null}
       <CameraView
         ref={camera}
-        style={StyleSheet.absoluteFill}
+        style={duetId ? styles.duetCamera : StyleSheet.absoluteFill}
         mode="video"
         facing={facing}
         enableTorch={torch}
@@ -161,12 +186,13 @@ export default function RecordScreen() {
         </View>
       ) : null}
 
+      {captureError ? <Text accessibilityRole="alert" style={styles.captureError}>{captureError}</Text> : null}
       <View style={[styles.bottom, { paddingBottom: insets.bottom + space.xl }]}>
         <Pressable style={styles.gallery} onPress={fromGallery} disabled={recording} accessibilityLabel="Галерея">
           <Ionicons name="images-outline" size={26} color={colors.text} />
           <Text style={styles.sideLabel}>Галерея</Text>
         </Pressable>
-        <Pressable onPress={onRecordPress} disabled={!ready} accessibilityLabel={recording ? 'Остановить запись' : 'Начать запись'}>
+        <Pressable onPress={onRecordPress} disabled={!ready || (!!duetId && !duetReady)} accessibilityLabel={recording ? 'Остановить запись' : 'Начать запись'}>
           <RecordRing progress={elapsed / MAX_VIDEO_SECONDS} recording={recording} />
         </Pressable>
         <View style={styles.gallery} />
@@ -198,6 +224,9 @@ function SideButton({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  duetSource: { ...StyleSheet.absoluteFill, right: '50%' },
+  duetCamera: { ...StyleSheet.absoluteFill, left: '50%' },
+  captureError: { position: 'absolute', bottom: 150, padding: space.lg, color: colors.text, backgroundColor: colors.overlay },
   center: { alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.md },
   permText: { color: colors.textMuted, fontSize: font.md, textAlign: 'center', lineHeight: 21 },
   permButton: { backgroundColor: colors.accent, paddingHorizontal: space.xl, paddingVertical: space.md, borderRadius: radius.md },

@@ -29,6 +29,22 @@ export interface Video {
   savedByMe: boolean;
   followingAuthor: boolean;
   repostedByMe: boolean;
+  visibility: PublishOptions['visibility'];
+  kind: PublishOptions['kind'];
+  mediaType: 'video' | 'photo';
+  isDraft: boolean;
+  resumePositionMs: number;
+  lastViewedAt: string | null;
+  allowDuets: boolean;
+  allowBranches: boolean;
+  hasBranches: boolean;
+  coauthor: VideoPerson | null;
+  people: VideoPerson[];
+  poll: Poll | null;
+  replyTo: { id: number; videoId: number; body: string; handle: string } | null;
+  quoted: { id: number; handle: string; caption: string } | null;
+  paired: { id: number; handle: string; caption: string } | null;
+  duet: { id: number; videoUrl: string; handle: string } | null;
   /** Client-only: unique key of this entry in a feed list. */
   listKey?: string;
   recommendation?: { reason: 'yours' | 'interest' | 'popular' | 'explore'; score: number };
@@ -95,6 +111,92 @@ export interface Counters {
 }
 
 export type ProfileTab = 'videos' | 'saved' | 'liked' | 'reposts';
+
+
+export interface PublishOptions {
+  visibility: 'public' | 'close_friends';
+  kind: 'video' | 'story';
+  allowDuets: boolean;
+  allowBranches: boolean;
+  scheduledAt: string | null;
+  coauthor: string;
+  people: string[];
+  poll: { question: string; options: string[] } | null;
+  duetSourceId: number | null;
+  replyCommentId: number | null;
+  loopParentId: number | null;
+  loopLabel: string;
+  revealPairId: number | null;
+}
+
+export interface VideoPerson {
+  id: number;
+  handle: string;
+  displayName: string;
+}
+
+export interface Poll {
+  question: string;
+  votedSlot: number | null;
+  options: { slot: number; label: string; votes: number }[];
+}
+
+export interface LoopMap {
+  rootId: number;
+  items: { id: number; parentId: number | null; label: string | null; depth: number; handle: string; caption: string }[];
+}
+
+export interface Analytics {
+  views: number;
+  averageWatchMs: number;
+  completionRate: number;
+  days: { day: string; views: number }[];
+}
+
+export interface RevealPair {
+  id: number;
+  topic: string;
+  otherHandle: string;
+  submitted: boolean;
+  ownVideoId: number | null;
+  partnerSubmitted: boolean;
+  confirmed: boolean;
+  revealedVideoId: number | null;
+}
+
+export interface Chat {
+  id: number;
+  peer: UserSummary;
+  preview: string | null;
+  updatedAt: string;
+}
+
+export interface Message {
+  id: number;
+  senderId: number;
+  body: string | null;
+  audioUrl: string | null;
+  transcript: string | null;
+  createdAt: string;
+}
+
+export interface WatchRoom {
+  video: Video;
+  hostId: number;
+  positionMs: number;
+  playing: boolean;
+  updatedAt: string;
+  serverNow: string;
+}
+
+export interface TimedReaction {
+  id: number;
+  positionMs: number;
+  kind: 'text' | 'sticker' | 'audio';
+  body: string | null;
+  handle: string;
+  audioUrl: string | null;
+}
 
 export interface HashtagHit {
   tag: string;

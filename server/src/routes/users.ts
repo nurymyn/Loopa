@@ -20,7 +20,10 @@ async function userByHandle(handle: string): Promise<UserRow> {
 
 /** Grid tabs on a profile. Each entry: JOIN/WHERE + ORDER BY for VIDEO_SELECT, $2 = profile owner id. */
 const GRIDS = {
-  videos: 'WHERE v.author_id = $2 ORDER BY v.created_at DESC, v.id DESC',
+  videos: `WHERE v.kind = 'video' AND (v.author_id = $2 OR EXISTS (SELECT 1 FROM video_collaborators co
+     WHERE co.video_id = v.id AND co.user_id = $2 AND co.accepted_at IS NOT NULL))
+     AND NOT EXISTS (SELECT 1 FROM videos pair WHERE pair.paired_video_id = v.id)
+     ORDER BY v.created_at DESC, v.id DESC`,
   liked: 'JOIN likes lk ON lk.video_id = v.id AND lk.user_id = $2 ORDER BY lk.created_at DESC, v.id DESC',
   saved: 'JOIN saves sv ON sv.video_id = v.id AND sv.user_id = $2 ORDER BY sv.created_at DESC, v.id DESC',
   reposts: 'JOIN reposts rp ON rp.video_id = v.id AND rp.user_id = $2 ORDER BY rp.created_at DESC, v.id DESC',
@@ -40,8 +43,10 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
       `SELECT
          (SELECT count(*) FROM follows WHERE follower_id = $1)::int AS following,
          (SELECT count(*) FROM follows WHERE followee_id = $1)::int AS followers,
-         (SELECT COALESCE(sum(like_count), 0) FROM videos WHERE author_id = $1)::bigint AS likes,
-         (SELECT count(*) FROM videos WHERE author_id = $1)::int AS videos,
+         (SELECT COALESCE(sum(like_count), 0) FROM visible_videos($2) WHERE author_id = $1)::bigint AS likes,
+         (SELECT count(*) FROM visible_videos($2) v WHERE kind = 'video' AND (author_id = $1 OR EXISTS (
+           SELECT 1 FROM video_collaborators co WHERE co.video_id = v.id AND co.user_id = $1 AND co.accepted_at IS NOT NULL
+         )) AND NOT EXISTS (SELECT 1 FROM videos pair WHERE pair.paired_video_id = v.id))::int AS videos,
          EXISTS (SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = $1) AS is_following,
          EXISTS (SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2) AS follows_you`,
       [user.id, req.userId],

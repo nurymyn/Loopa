@@ -66,6 +66,19 @@ export async function pickAvatar(): Promise<{ uri: string; name: string; type: s
   return { uri: a.uri, name: `avatar.${safeExt}`, type: a.mimeType || `image/${safeExt === 'jpg' ? 'jpeg' : safeExt}` };
 }
 
+/** Pick an uncropped photo for a feed post or story. */
+export async function pickPostPhoto() {
+  const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+  const selected = result.canceled ? null : result.assets[0];
+  if (!selected) return null;
+  const raw = (selected.uri.split(/[?#]/)[0].match(/\.(jpe?g|png|webp)$/i)?.[1]
+    ?? selected.fileName?.split('.').pop())?.toLowerCase();
+  const formats = new Map([['jpeg', 'image/jpeg'], ['jpg', 'image/jpeg'], ['png', 'image/png'], ['webp', 'image/webp']]);
+  const ext = raw && formats.has(raw) ? raw : [...formats].find(([, type]) => type === selected.mimeType)?.[0];
+  if (!ext) throw new Error('Выберите фото JPEG, PNG или WEBP');
+  return { uri: selected.uri, name: 'photo.' + ext, type: formats.get(ext)! };
+}
+
 /** Build the multipart file descriptor React Native's FormData expects. */
 export function videoFile(uri: string): { uri: string; name: string; type: string } {
   const ext = (uri.split('?')[0].split('.').pop() || 'mp4').toLowerCase();

@@ -116,7 +116,8 @@ export async function rankForYou(
             COALESCE((SELECT array_agg(tag_slug) FROM video_tags vt WHERE vt.video_id = v.id), '{}') AS tags,
             EXISTS (SELECT 1 FROM views w WHERE w.video_id = v.id AND w.user_id = $1 AND w.completed) AS completed,
             (v.author_id = $1 AND v.created_at > now() - interval '15 minutes') AS fresh_own
-     FROM videos v`,
+     FROM visible_videos($1) v
+     WHERE v.kind = 'video' AND NOT EXISTS (SELECT 1 FROM videos pair WHERE pair.paired_video_id = v.id)`,
     [viewerId],
   );
   if (candidates.length === 0) return { picks: [], next: null };

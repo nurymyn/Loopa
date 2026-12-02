@@ -118,6 +118,7 @@ export function VideoFeed(props: Props) {
               video={item}
               height={height}
               visible={i === index}
+              active={i === index && focused && appActive}
               canPlay={i === index && focused && appActive && !commentsFor && !shareFor}
               nearby={Math.abs(i - index) <= 1}
               muted={muted}
@@ -133,6 +134,7 @@ export function VideoFeed(props: Props) {
               onComments={setCommentsFor}
               onSave={onSave}
               onShare={setShareFor}
+              onPoll={(id, poll) => patch(id, { poll })}
             />
           )}
           pagingEnabled

@@ -8,6 +8,7 @@ import type { Profile, ProfileTab, Video } from '../lib/types';
 import { colors, font, radius, space } from '../theme';
 import { Avatar } from './Avatar';
 import { EmptyState, ErrorState } from './ErrorState';
+import { FeatureButton, featureStyles } from './FeatureScreen';
 import { FollowButton } from './PersonRow';
 import { GridSkeleton, Skeleton } from './Skeleton';
 import { VideoGrid } from './VideoGrid';
@@ -156,6 +157,15 @@ export function ProfileView({ handle, topInset }: { handle: string; topInset: nu
             </Pressable>
           </View>
 
+          <View style={featureStyles.row}>
+            {profile.isMe ? (
+              <>
+                <FeatureButton label="История" icon="time-outline" onPress={() => router.push('/history')} />
+                <FeatureButton label="Студия" icon="stats-chart-outline" onPress={() => router.push('/studio')} />
+              </>
+            ) : <FeatureButton label="Написать" icon="chatbubble-outline"
+              onPress={() => router.push({ pathname: '/chats', params: { handle: profile.handle } })} />}
+          </View>
           {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
         </View>
       ) : (

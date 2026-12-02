@@ -17,6 +17,12 @@ import { shareRoutes } from './routes/share.js';
 import { discoverRoutes } from './routes/discover.js';
 import { configRoutes } from './routes/config.js';
 import { pool } from './db.js';
+import { privateMediaDir } from './lib/private-media.js';
+import { reactionRoutes, reactionAudioRoutes } from './routes/reactions.js';
+import { chatRoutes, chatAudioRoutes } from './routes/chats.js';
+import { revealRoutes } from './routes/reveal.js';
+import { studioRoutes } from './routes/studio.js';
+import { videoMediaRoutes } from './routes/video-media.js';
 
 export async function buildApp(opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify({
@@ -29,12 +35,13 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
     limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 1, fields: 10 },
   });
 
-  fs.mkdirSync(config.uploadDir, { recursive: true });
+  fs.mkdirSync(privateMediaDir, { recursive: true });
   await app.register(fastifyStatic, { root: config.seedMediaDir, prefix: '/media/seed/' });
   await app.register(fastifyStatic, {
     root: config.uploadDir,
     prefix: '/media/uploads/',
     decorateReply: false,
+    allowedPath: (pathname) => !pathname.toLowerCase().split(/[\\/]/).includes('private'),
   });
 
   registerAuth(app);
@@ -70,10 +77,17 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
       await api.register(uploadRoutes);
       await api.register(discoverRoutes);
       await api.register(configRoutes);
+      await api.register(studioRoutes);
+      await api.register(revealRoutes);
+      await api.register(chatRoutes);
+      await api.register(reactionRoutes);
     },
     { prefix: '/api' },
   );
   await app.register(shareRoutes);
+  await app.register(videoMediaRoutes);
+  await app.register(chatAudioRoutes);
+  await app.register(reactionAudioRoutes);
 
   return app;
 }

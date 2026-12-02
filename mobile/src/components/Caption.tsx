@@ -7,18 +7,20 @@ export function Caption({
   style,
   numberOfLines,
   onTag,
+  onMention,
 }: {
   text: string;
   style?: TextStyle;
   numberOfLines?: number;
   onTag?: (tag: string) => void;
+  onMention?: (handle: string) => void;
 }) {
-  const parts = text.split(/(#[^\s#.,!?;:()"«»]+)/u);
+  const parts = text.split(/(#[\p{L}\p{N}_]+|(?<![\p{L}\p{N}])@[a-zA-Z0-9_][a-zA-Z0-9._]{1,29}(?<!\.))/u);
   return (
     <Text style={style} numberOfLines={numberOfLines}>
       {parts.map((p, i) =>
-        p.startsWith('#') && p.length > 1 ? (
-          <Text key={i} style={{ fontWeight: '700', color: colors.text }} onPress={onTag ? () => onTag(p.slice(1).toLowerCase()) : undefined}>
+        (p.startsWith('#') || p.startsWith('@')) && p.length > 1 ? (
+          <Text key={i} style={{ fontWeight: '700', color: colors.text }} onPress={p.startsWith('@') ? () => onMention?.(p.slice(1).toLowerCase()) : () => onTag?.(p.slice(1).toLowerCase())}>
             {p}
           </Text>
         ) : (

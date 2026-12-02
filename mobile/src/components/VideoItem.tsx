@@ -1,16 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEventListener } from 'expo';
+import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { api } from '../lib/api';
-import type { Video } from '../lib/types';
+import type { Poll, TimedReaction, Video } from '../lib/types';
 import { colors, font, space } from '../theme';
 import { ActionRail } from './ActionRail';
 import { Caption } from './Caption';
 import { HeartBurst } from './HeartBurst';
+import { VideoPlayback } from './VideoPlayback';
+import { LoopChoices, VideoPoll } from './VideoExtras';
+import { ReactionAudio } from './VoiceComposer';
 
 const DOUBLE_TAP_MS = 260;
 
@@ -24,6 +26,7 @@ export interface VideoItemActions {
   onTag: (tag: string) => void;
   onSound: (name: string) => void;
   onToggleMute: () => void;
+  onPoll: (id: number, poll: Poll) => void;
 }
 
 interface Props extends VideoItemActions {
@@ -31,6 +34,7 @@ interface Props extends VideoItemActions {
   height: number;
   /** This is the item on screen right now. */
   visible: boolean;
+  active: boolean;
   /** Visible AND its screen is focused, no sheet on top, app in foreground. */
   canPlay: boolean;
   /** Close enough to the visible item to keep a player mounted (preloads the next one). */
@@ -42,8 +46,23 @@ interface Props extends VideoItemActions {
 }
 
 export function VideoItem(props: Props) {
-  const { video, height, visible, canPlay, nearby, muted, myId, topInset, bottomInset } = props;
+  const { video, height, visible, active, canPlay, nearby, muted, myId, topInset, bottomInset } = props;
+  const router = useRouter();
   const [paused, setPaused] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [loopOpen, setLoopOpen] = useState(false);
+  const [showReactions, setShowReactions] = useState(true);
+  const [reactions, setReactions] = useState<TimedReaction[]>([]);
+  const [position, setPosition] = useState(0);
+  const reaction = active && showReactions ? reactions.findLast((r) => position >= r.positionMs && position < r.positionMs + 3300) : undefined;
+
+  useEffect(() => {
+    if (!active || myId === null || !showReactions) return;
+    let live = true;
+    api.reactions(video.id).then((result) => { if (live) setReactions(result.items); }).catch(() => {});
+    return () => { live = false; };
+  }, [active, myId, showReactions, video.id]);
+  const openVideo = (id: number) => router.push({ pathname: '/video/[id]', params: { id: String(id) } });
   const [hearts, setHearts] = useState<{ id: number; x: number; y: number; tilt: number }[]>([]);
   const lastTap = useRef<{ t: number; timer: ReturnType<typeof setTimeout> | null }>({ t: 0, timer: null });
 
@@ -74,7 +93,7 @@ export function VideoItem(props: Props) {
     tap.t = now;
     tap.timer = setTimeout(() => {
       tap.timer = null;
-      setPaused((p) => !p);
+      if (video.mediaType !== 'photo') setPaused((p) => !p);
     }, DOUBLE_TAP_MS);
   };
 
@@ -87,8 +106,12 @@ export function VideoItem(props: Props) {
 
   return (
     <View style={[styles.item, { height }]}>
-      {nearby ? (
-        <Player video={video} visible={visible} playing={canPlay && !paused} muted={muted} />
+      {video.mediaType === 'photo' ? (
+        <Image source={video.videoUrl} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy={video.visibility === 'close_friends' ? 'none' : 'disk'} />
+      ) : nearby ? (
+        <VideoPlayback video={video} visible={visible} active={active} bottomInset={bottomInset}
+          playing={canPlay && !paused && !pollOpen && !loopOpen} muted={muted} onPosition={setPosition}
+          onEnd={() => { if (video.hasBranches) { setPaused(true); setLoopOpen(true); } }} />
       ) : video.thumbnailUrl ? (
         <Image source={{ uri: video.thumbnailUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />
       ) : null}
@@ -114,12 +137,51 @@ export function VideoItem(props: Props) {
         <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={18} color={colors.text} />
       </Pressable>
 
-      <View style={[styles.bottom, { paddingBottom: space.lg + bottomInset }]} pointerEvents="box-none">
+      <Pressable style={[styles.mute, { top: topInset + 94 }]} onPress={() => router.push({
+        pathname: '/video-tools/[id]', params: { id: String(video.id), at: String(position) },
+      })} accessibilityLabel="Действия с видео">
+        <Ionicons name="ellipsis-horizontal" size={18} color={colors.text} />
+      </Pressable>
+      {myId !== null && video.mediaType !== 'photo' ? (
+        <Pressable style={[styles.mute, { top: topInset + 136 }]} onPress={() => setShowReactions((on) => !on)}
+          accessibilityLabel={showReactions ? 'Скрыть реакции друзей' : 'Показать реакции друзей'}>
+          <Ionicons name={showReactions ? 'sparkles' : 'sparkles-outline'} size={16} color={showReactions ? colors.accent : colors.text} />
+        </Pressable>
+      ) : null}
+      <View style={[styles.overlays, { top: topInset + 68 }]} pointerEvents="box-none">
+        {video.replyTo ? (
+          <Pressable style={styles.annotation} onPress={() => openVideo(video.replyTo!.videoId)}>
+            <Text style={styles.annotationLabel}>Ответ на комментарий @{video.replyTo.handle}</Text>
+            <Text style={styles.annotationText} numberOfLines={3}>{video.replyTo.body}</Text>
+          </Pressable>
+        ) : null}
+        {reaction ? (
+          <View style={styles.annotation} pointerEvents="none">
+            <Text style={styles.annotationLabel}>@{reaction.handle}</Text>
+            <Text style={styles.annotationText}>{reaction.body ?? 'Голосовая реакция'}</Text>
+            {reaction.audioUrl && !muted && canPlay && !pollOpen && !loopOpen && !paused ?
+              <ReactionAudio key={reaction.id} url={reaction.audioUrl} /> : null}
+          </View>
+        ) : null}
+      </View>
+      <View style={[styles.bottom, { paddingBottom: space.xxl + space.md + bottomInset }]} pointerEvents="box-none">
         <View style={styles.meta} pointerEvents="box-none">
           <Pressable onPress={() => props.onAuthor(video.author.handle)} hitSlop={6}>
             <Text style={styles.handle}>@{video.author.handle}</Text>
           </Pressable>
-          <Caption text={video.caption} style={styles.caption} numberOfLines={3} onTag={props.onTag} />
+          {video.coauthor ? (
+            <Text style={styles.actionText} onPress={() => props.onAuthor(video.coauthor!.handle)}>с @{video.coauthor.handle}</Text>
+          ) : null}
+          <Caption text={video.caption} style={styles.caption} numberOfLines={3} onTag={props.onTag} onMention={props.onAuthor} />
+          {video.people?.length ? <Text style={styles.actionText} numberOfLines={2}>
+            {video.people.map((p) => <Text key={p.id} onPress={() => props.onAuthor(p.handle)}>@{p.handle} </Text>)}
+          </Text> : null}
+          {video.visibility === 'close_friends' ? <Text style={styles.actionText}>Близкие друзья</Text> : null}
+          {video.quoted ? <Text style={styles.actionText} onPress={() => openVideo(video.quoted!.id)}>Репост · @{video.quoted.handle} ↗</Text> : null}
+          {video.duet ? <Text style={styles.actionText} onPress={() => openVideo(video.duet!.id)}>Дуэт · @{video.duet.handle} ↗</Text> : null}
+          {video.paired ? <Text style={styles.actionText} onPress={() => openVideo(video.paired!.id)}>Второй ответ · @{video.paired.handle} ↗</Text> : null}
+          {video.poll ? <Text style={styles.actionText} onPress={() => setPollOpen(true)}>Опрос · {video.poll.question}</Text> : null}
+          {video.hasBranches ? <Text style={styles.actionText} onPress={() => setLoopOpen(true)}>Развилки лупа ↗</Text> : null}
           <Pressable style={styles.sound} onPress={() => props.onSound(video.soundName)} hitSlop={6}>
             <Ionicons name="musical-notes" size={14} color={colors.text} />
             <Text style={styles.soundText} numberOfLines={1}>
@@ -138,86 +200,19 @@ export function VideoItem(props: Props) {
           onShare={() => props.onShare(video)}
         />
       </View>
+      {pollOpen ? <VideoPoll video={video} open close={() => setPollOpen(false)} update={(poll) => props.onPoll(video.id, poll)} /> : null}
+      {loopOpen ? <LoopChoices video={video} open close={() => setLoopOpen(false)} /> : null}
     </View>
-  );
-}
-
-/**
- * The actual player. Mounted only for the visible video and its neighbours,
- * so the next clip is already buffered when you swipe.
- *
- * - The thumbnail stays on top until the first frame renders (no black flash).
- * - One view is reported per visit, when the video leaves the screen, with the
- *   watched time and whether it was watched to the end at least once.
- */
-function Player({ video, visible, playing, muted }: { video: Video; visible: boolean; playing: boolean; muted: boolean }) {
-  const player = useVideoPlayer(video.videoUrl, (p) => {
-    p.loop = true;
-    p.timeUpdateEventInterval = 0.25;
-  });
-  const [firstFrame, setFirstFrame] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const watch = useRef({ ms: 0, last: 0, completed: false });
-
-  useEffect(() => {
-    player.muted = muted;
-  }, [muted, player]);
-
-  useEffect(() => {
-    if (playing) player.play();
-    else player.pause();
-  }, [playing, player]);
-
-  // Leaving the video: report the visit and rewind for next time.
-  useEffect(() => {
-    if (visible) return;
-    const w = watch.current;
-    if (w.ms >= 1000) api.view(video.id, Math.round(w.ms), w.completed).catch(() => {});
-    watch.current = { ms: 0, last: 0, completed: false };
-    setProgress(0);
-    try {
-      player.currentTime = 0;
-    } catch {
-      // Player may already be released.
-    }
-  }, [visible, player, video.id]);
-
-  useEventListener(player, 'timeUpdate', ({ currentTime }) => {
-    const w = watch.current;
-    const delta = currentTime - w.last;
-    if (delta > 0 && delta < 1.5) w.ms += delta * 1000;
-    // With loop=true the time jumps back to ~0 at the end: that is a full watch.
-    if (delta < -1 && w.last > 0) w.completed = true;
-    const duration = player.duration || video.durationMs / 1000;
-    if (duration > 0) {
-      if (currentTime >= duration - 0.4) w.completed = true;
-      setProgress(Math.min(1, currentTime / duration));
-    }
-    w.last = currentTime;
-  });
-
-  return (
-    <>
-      <VideoView
-        player={player}
-        style={StyleSheet.absoluteFill}
-        contentFit="cover"
-        nativeControls={false}
-        pointerEvents="none"
-        onFirstFrameRender={() => setFirstFrame(true)}
-      />
-      {!firstFrame && video.thumbnailUrl ? (
-        <Image source={{ uri: video.thumbnailUrl }} style={StyleSheet.absoluteFill} contentFit="cover" pointerEvents="none" />
-      ) : null}
-      <View style={styles.progressTrack} pointerEvents="none">
-        <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
-      </View>
-    </>
   );
 }
 
 const styles = StyleSheet.create({
   item: { width: '100%', backgroundColor: colors.bg, overflow: 'hidden' },
+  overlays: { position: 'absolute', left: space.md, right: 90, gap: space.sm, alignItems: 'flex-start' },
+  annotation: { backgroundColor: colors.overlay, padding: space.sm, borderRadius: 10, gap: space.xs },
+  annotationLabel: { color: colors.accent, fontSize: font.xs, fontWeight: '700' },
+  annotationText: { color: colors.text, fontSize: font.sm },
+  actionText: { color: colors.accent, fontSize: font.sm, fontWeight: '700', textShadowColor: colors.overlay, textShadowRadius: 3 },
   pauseIcon: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   mute: {
     position: 'absolute',
@@ -243,6 +238,4 @@ const styles = StyleSheet.create({
   caption: { color: colors.text, fontSize: font.sm + 1, lineHeight: 19, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 3 },
   sound: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '85%' },
   soundText: { color: colors.text, fontSize: font.sm },
-  progressTrack: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 2, backgroundColor: 'rgba(255,255,255,0.18)' },
-  progressFill: { height: 2, backgroundColor: 'rgba(255,255,255,0.85)' },
 });

@@ -50,6 +50,8 @@ bearer token `demo-token`. `POST /api/auth/dev-login` works only while `DEV_AUTH
 
 ## Conventions
 
+Use the relevant ECC skills when the plugin is available for work on this repository.
+
 - **Migrations:** add `server/migrations/NNN_short_name.sql` with the next number. Never edit a migration
   after it is merged to `main`. Counters on `videos`/`comments` are maintained by triggers; keep it that way.
 - **PostgreSQL only.** No SQLite, no in-memory fallbacks in the main code path.

@@ -32,7 +32,10 @@ export const feedRoutes: FastifyPluginAsync = async (app) => {
     const items = await queryVideos(
       pool,
       userId,
-      `WHERE v.author_id IN (SELECT followee_id FROM follows WHERE follower_id = $1)
+      `WHERE v.kind = 'video' AND (v.author_id IN (SELECT followee_id FROM follows WHERE follower_id = $1)
+         OR EXISTS (SELECT 1 FROM video_collaborators co JOIN follows f ON f.followee_id = co.user_id
+                    WHERE co.video_id = v.id AND co.accepted_at IS NOT NULL AND f.follower_id = $1))
+         AND NOT EXISTS (SELECT 1 FROM videos pair WHERE pair.paired_video_id = v.id)
          AND ($2::timestamptz IS NULL OR (v.created_at, v.id) < ($2::timestamptz, $3::bigint))
        ORDER BY v.created_at DESC, v.id DESC
        LIMIT $4`,

@@ -3,6 +3,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FeatureButton } from '../../components/FeatureScreen';
 import { Avatar } from '../../components/Avatar';
 import { EmptyState, ErrorState } from '../../components/ErrorState';
 import { FollowButton } from '../../components/PersonRow';
@@ -63,6 +64,9 @@ export default function InboxScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <Text style={styles.title}>Входящие</Text>
+      <View style={{ marginHorizontal: space.lg, marginBottom: space.sm }}>
+        <FeatureButton label="Сообщения" icon="chatbubbles-outline" onPress={() => router.push('/chats')} />
+      </View>
       {error && !items ? (
         <ErrorState message={error} onRetry={load} />
       ) : !items ? (

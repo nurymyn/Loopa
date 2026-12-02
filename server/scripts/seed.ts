@@ -141,6 +141,11 @@ async function main() {
       return id;
     };
 
+    const loopRoot = vid('04-two-cats.mp4');
+    await db.query('UPDATE videos SET allow_branches = true, allow_duets = true WHERE id = $1', [loopRoot]);
+    await db.query('INSERT INTO loop_branches (parent_id, child_id, label) VALUES ($1,$2,$3), ($1,$4,$5)',
+      [loopRoot, vid('05-sea-waves.mp4'), 'Прогуляться у моря', vid('06-ladle-karaoke.mp4'), 'Остаться на кухне']);
+
     // Real rows for the demo user, so "Понравившиеся" / "Избранное" are not empty.
     for (const f of demoLikes) await db.query('INSERT INTO likes (user_id, video_id) VALUES ($1, $2)', [demo, vid(f)]);
     for (const f of demoSaves) await db.query('INSERT INTO saves (user_id, video_id) VALUES ($1, $2)', [demo, vid(f)]);

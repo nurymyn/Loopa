@@ -27,10 +27,10 @@ export const discoverRoutes: FastifyPluginAsync = async (app) => {
 
     const hashtags = await pool.query<{ tag: string; videos: number }>(
       `SELECT lower(m[1]) AS tag, count(DISTINCT v.id)::int AS videos
-       FROM videos v, regexp_matches(v.caption, '#([^[:space:]#.,!?;:()"«»]+)', 'g') AS m
-       WHERE m[1] ILIKE $1
+       FROM visible_videos($2) v, regexp_matches(v.caption, '#([^[:space:]#.,!?;:()"«»]+)', 'g') AS m
+       WHERE v.kind = 'video' AND m[1] ILIKE $1
        GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10`,
-      [pattern],
+      [pattern, req.userId],
     );
     if (tagOnly) {
       return { users: [], videos: [], hashtags: hashtags.rows };
@@ -44,8 +44,8 @@ export const discoverRoutes: FastifyPluginAsync = async (app) => {
     const videos = await queryVideos(
       pool,
       req.userId,
-      `WHERE v.caption ILIKE $2 OR v.sound_name ILIKE $2
-          OR EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id = v.id AND vt.tag_slug ILIKE $2)
+      `WHERE v.kind = 'video' AND (v.caption ILIKE $2 OR v.sound_name ILIKE $2
+          OR EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id = v.id AND vt.tag_slug ILIKE $2))
        ORDER BY v.like_count DESC, v.id DESC LIMIT 30`,
       [pattern],
       base,
@@ -59,8 +59,8 @@ export const discoverRoutes: FastifyPluginAsync = async (app) => {
     if (!/^[\p{L}\p{N}_]{1,50}$/u.test(tag)) throw badRequest('Invalid hashtag');
     const limit = parseLimit(req.query.limit, 18, 60);
     const offset = offsetFrom(req.query.cursor);
-    const where = `WHERE v.caption ~* ('#' || $2 || '([[:space:]#.,!?;:()"«»]|$)')
-                      OR EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id = v.id AND vt.tag_slug = $2)`;
+    const where = `WHERE v.kind = 'video' AND (v.caption ~* ('#' || $2 || '([[:space:]#.,!?;:()"«»]|$)')
+                      OR EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id = v.id AND vt.tag_slug = $2))`;
     const rows = await queryVideos(
       pool,
       req.userId,
@@ -69,8 +69,8 @@ export const discoverRoutes: FastifyPluginAsync = async (app) => {
       baseUrl(req),
     );
     const total = await pool.query<{ n: number; views: number }>(
-      `SELECT count(*)::int AS n, COALESCE(sum(view_count), 0)::bigint AS views FROM videos v ${where.replaceAll('$2', '$1')}`,
-      [tag],
+      `SELECT count(*)::int AS n, COALESCE(sum(view_count), 0)::bigint AS views FROM visible_videos($1) v ${where}`,
+      [req.userId, tag],
     );
     return { tag, videoCount: total.rows[0].n, viewCount: total.rows[0].views, ...offsetPage(rows, offset, limit) };
   });
@@ -84,11 +84,11 @@ export const discoverRoutes: FastifyPluginAsync = async (app) => {
     const rows = await queryVideos(
       pool,
       req.userId,
-      'WHERE v.sound_name = $2 ORDER BY v.like_count DESC, v.id DESC LIMIT $3 OFFSET $4',
+      `WHERE v.kind = 'video' AND v.sound_name = $2 ORDER BY v.like_count DESC, v.id DESC LIMIT $3 OFFSET $4`,
       [name, limit + 1, offset],
       baseUrl(req),
     );
-    const total = await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM videos WHERE sound_name = $1', [name]);
+    const total = await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM visible_videos($2) WHERE kind = 'video' AND sound_name = $1`, [name, req.userId]);
     return { name, videoCount: total.rows[0].n, ...offsetPage(rows, offset, limit) };
   });
 };

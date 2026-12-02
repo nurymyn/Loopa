@@ -1,6 +1,8 @@
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import type {
   HashtagHit,
+  Analytics, Chat, LoopMap, Message, Poll, PublishOptions, RevealPair, TimedReaction, WatchRoom,
   ProfileTab,
   Comment,
   Counters,
@@ -79,9 +81,9 @@ export async function getMaxUploadMb(): Promise<number> {
   return maxUploadMb ?? FALLBACK_MAX_UPLOAD_MB;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
     res = await fetch(`${API_URL}/api${path}`, {
@@ -145,8 +147,8 @@ export const api = {
   repost: (id: number, on: boolean) =>
     request<Counters & { reposted: boolean }>(on ? 'POST' : 'DELETE', `/videos/${id}/repost`),
   share: (id: number) => request<Counters & { url: string }>('POST', `/videos/${id}/share`),
-  view: (id: number, watchedMs: number, completed: boolean) =>
-    request<Counters>('POST', `/videos/${id}/view`, { watchedMs, completed }),
+  view: (id: number, watchedMs: number, completed: boolean, positionMs: number) =>
+    request<Counters>('POST', `/videos/${id}/view`, { watchedMs, completed, positionMs }),
 
   comments: (videoId: number, cursor?: string | null) =>
     request<Page<Comment> & { total: number }>('GET', `/videos/${videoId}/comments${q({ cursor })}`),
@@ -177,12 +179,57 @@ export const api = {
   sound: (name: string, cursor?: string | null) =>
     request<Page<Video> & { name: string; videoCount: number }>('GET', `/sounds${q({ name, cursor })}`),
 
+
+  history: (cursor?: string | null, search?: string) => request<Page<Video>>('GET', '/me/history' + q({ cursor, q: search })),
+  stories: (cursor?: string | null) => request<Page<Video>>('GET', '/stories' + q({ cursor })),
+  analytics: () => request<Analytics>('GET', '/me/analytics'),
+  drafts: (cursor?: string | null) => request<Page<Video>>('GET', '/me/drafts' + q({ cursor })),
+  draft: (id: number) => request<{ video: Video; options: PublishOptions }>('GET', '/me/drafts/' + id),
+  deleteDraft: (id: number) => request<{ deleted: boolean }>('DELETE', '/me/drafts/' + id),
+  saveDraft: (id: number, caption: string, options: PublishOptions, saveAsDraft: boolean) =>
+    request<Video>('PATCH', '/me/drafts/' + id, { caption, options, saveAsDraft }),
+  closeFriends: (cursor?: string | null) => request<Page<Person>>('GET', '/me/close-friends' + q({ cursor })),
+  closeFriend: (handle: string, added: boolean) =>
+    request<{ added: boolean }>(added ? 'PUT' : 'DELETE', '/me/close-friends/' + encodeURIComponent(handle)),
+  collaborations: (cursor?: string | null) => request<Page<Video>>('GET', '/me/collaborations' + q({ cursor })),
+  collaborator: (id: number, accepted: boolean) =>
+    request<{ accepted: boolean }>(accepted ? 'PUT' : 'DELETE', '/videos/' + id + '/collaborator'),
+  vote: (id: number, slot: number) => request<{ poll: Poll }>('PUT', '/videos/' + id + '/poll', { slot }),
+  loop: (id: number) => request<LoopMap>('GET', '/videos/' + id + '/loop'),
+  videoOptions: (id: number, options: { allowDuets?: boolean; allowBranches?: boolean }) =>
+    request<{ allowDuets: boolean; allowBranches: boolean }>('PATCH', '/videos/' + id + '/options', options),
+  quote: (id: number, caption: string) => request<Video>('POST', '/videos/' + id + '/quote', { caption }),
+  revealPairs: (cursor?: string | null) => request<Page<RevealPair>>('GET', '/me/reveal-pairs' + q({ cursor })),
+  createReveal: (handle: string, topic: string) => request<RevealPair>('POST', '/me/reveal-pairs', { handle, topic }),
+  confirmReveal: (id: number) => request<RevealPair>('PUT', '/me/reveal-pairs/' + id + '/confirm'),
+  chats: (cursor?: string | null) => request<Page<Chat>>('GET', '/chats' + q({ cursor })),
+  openChat: (handle: string) => request<{ id: number }>('POST', '/chats', { handle }),
+  messages: (id: number, cursor?: string | null, search?: string) =>
+    request<Page<Message> & { peer: { handle: string; displayName: string } }>('GET', '/chats/' + id + '/messages' + q({ cursor, q: search })),
+  sendMessage: (id: number, body: string) => request<Message>('POST', '/chats/' + id + '/messages', { body }),
+  sendVoice: (id: number, file: UploadFile) => upload<Message>('/chats/' + id + '/messages', 'audio', file, {}, () => {}),
+  transcribe: (id: number, message: number) =>
+    request<Message>('POST', '/chats/' + id + '/messages/' + message + '/transcript', undefined, 45_000),
+  watch: (id: number) => request<{ room: WatchRoom | null }>('GET', '/chats/' + id + '/watch'),
+  startWatch: (id: number, videoId: number) => request<{ room: WatchRoom }>('PUT', '/chats/' + id + '/watch', { videoId }),
+  syncWatch: (id: number, positionMs: number, playing: boolean) =>
+    request<{ room: WatchRoom }>('PATCH', '/chats/' + id + '/watch', { positionMs, playing }),
+  stopWatch: (id: number) => request<{ room: null }>('DELETE', '/chats/' + id + '/watch'),
+  reactions: (id: number) => request<{ items: TimedReaction[] }>('GET', '/videos/' + id + '/reactions'),
+  sendReaction: (id: number, positionMs: number, kind: 'text' | 'sticker', body: string) =>
+    request<{ items: TimedReaction[] }>('POST', '/videos/' + id + '/reactions', { positionMs, kind, body }),
+  sendAudioReaction: (id: number, positionMs: number, file: UploadFile) =>
+    upload<{ items: TimedReaction[] }>('/videos/' + id + '/reactions', 'audio', file, { positionMs: String(positionMs) }, () => {}),
+
   publish(
     file: { uri: string; name: string; type: string },
-    fields: { caption: string },
+    fields: { caption: string; options: PublishOptions; saveAsDraft: boolean; draftId?: number },
     onProgress: (fraction: number) => void,
   ): Promise<Video> {
-    return upload<Video>('/videos', 'video', file, { caption: fields.caption }, onProgress);
+    return upload<Video>('/videos', 'video', file, {
+      caption: fields.caption, options: JSON.stringify(fields.options), saveAsDraft: String(fields.saveAsDraft),
+      ...(fields.draftId ? { draftId: String(fields.draftId) } : {}),
+    }, onProgress);
   },
 
   uploadAvatar(file: { uri: string; name: string; type: string }): Promise<Me> {
@@ -194,17 +241,33 @@ export const api = {
  * Multipart upload with progress. fetch() cannot report upload progress in
  * React Native, so this uses XMLHttpRequest.
  */
-function upload<T>(
+export interface UploadFile { uri: string; name: string; type: string }
+
+async function upload<T>(
   path: string,
   field: string,
   file: { uri: string; name: string; type: string },
   fields: Record<string, string>,
   onProgress: (fraction: number) => void,
 ): Promise<T> {
-    return new Promise((resolve, reject) => {
+    const auth = token;
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
+  if (Platform.OS === 'web') {
+    const blob = await fetch(file.uri).then((res) => res.blob());
+    let name = file.name;
+    if (field === 'video' && blob.type.startsWith('video/webm')) name = 'video.webm';
+    if (field === 'audio' && blob.type.startsWith('audio/mp4')) name = 'voice.m4a';
+    form.append(field, blob, name);
+  } else {
+    form.append(field, file as unknown as Blob);
+  }
+  return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `${API_URL}/api${path}`);
-      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      if (auth) xhr.setRequestHeader('Authorization', `Bearer ${auth}`);
+      xhr.timeout = 180_000;
+      xhr.ontimeout = () => reject(new ApiError('Загрузка заняла слишком много времени', 'http'));
       let sentBytes = 0;
       xhr.upload.onprogress = (e) => {
         sentBytes = e.loaded;
@@ -218,10 +281,6 @@ function upload<T>(
       // onerror fires both when the server is unreachable and when the
       // connection breaks mid-upload; upload progress tells the two apart.
       xhr.onerror = () => reject(new ApiError('network', sentBytes > 0 ? 'dropped' : 'network'));
-      const form = new FormData();
-      for (const [k, v] of Object.entries(fields)) form.append(k, v);
-      // React Native's FormData accepts { uri, name, type } for files.
-      form.append(field, file as unknown as Blob);
       xhr.send(form);
     });
 }
