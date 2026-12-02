@@ -3,6 +3,7 @@ import { pool } from '../db.js';
 import { requireUser } from '../auth.js';
 import { decodeCursor, encodeCursor, parseLimit, type TimeCursor } from '../lib/cursor.js';
 import { PERSON_SELECT, toPerson, type PersonRow } from '../lib/people.js';
+import { resourceMediaUrl } from '../lib/private-media.js';
 import { baseUrl, mediaUrl } from '../lib/urls.js';
 
 export const socialRoutes: FastifyPluginAsync = async (app) => {
@@ -65,9 +66,9 @@ export const socialRoutes: FastifyPluginAsync = async (app) => {
               n.video_id, v.thumbnail_path, n.comment_id, c.body AS comment_body
        FROM notifications n
        JOIN users a ON a.id = n.actor_id
-       LEFT JOIN videos v ON v.id = n.video_id
+       LEFT JOIN visible_videos($1) v ON v.id = n.video_id
        LEFT JOIN comments c ON c.id = n.comment_id
-       WHERE n.recipient_id = $1
+       WHERE n.recipient_id = $1 AND (n.video_id IS NULL OR v.id IS NOT NULL)
          AND ($2::timestamptz IS NULL OR (n.created_at, n.id) < ($2::timestamptz, $3::bigint))
        ORDER BY n.created_at DESC, n.id DESC
        LIMIT $4`,
@@ -92,7 +93,7 @@ export const socialRoutes: FastifyPluginAsync = async (app) => {
         },
         iFollowActor: r.i_follow_actor,
         videoId: r.video_id,
-        videoThumbnailUrl: mediaUrl(base, r.thumbnail_path),
+        videoThumbnailUrl: r.video_id === null ? null : resourceMediaUrl(base, r.thumbnail_path, r.video_id, userId),
         commentId: r.comment_id,
         commentBody: r.comment_body,
       })),
@@ -112,7 +113,8 @@ export const socialRoutes: FastifyPluginAsync = async (app) => {
 
 async function unreadCount(userId: number): Promise<number> {
   const { rows } = await pool.query<{ n: number }>(
-    'SELECT count(*)::int AS n FROM notifications WHERE recipient_id = $1 AND read_at IS NULL',
+    `SELECT count(*)::int AS n FROM notifications n WHERE n.recipient_id = $1 AND read_at IS NULL
+     AND (n.video_id IS NULL OR EXISTS (SELECT 1 FROM visible_videos($1) v WHERE v.id = n.video_id))`,
     [userId],
   );
   return rows[0].n;

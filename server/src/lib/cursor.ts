@@ -21,7 +21,7 @@ export interface TimeCursor {
 
 export function parseLimit(raw: unknown, fallback = 10, max = 50): number {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return fallback;
+  if (!Number.isFinite(n) || n < 1) return fallback;
   return Math.min(Math.floor(n), max);
 }
 

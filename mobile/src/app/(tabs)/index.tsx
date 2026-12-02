@@ -87,9 +87,14 @@ export default function HomeScreen() {
           <View style={styles.sep} />
           <TopTab label="Для вас" active={tab === 'foryou'} onPress={() => setTab('foryou')} />
         </View>
-        <Pressable onPress={() => router.push('/search')} hitSlop={10} style={[styles.side, { alignItems: 'flex-end' }]} accessibilityLabel="Поиск">
-          <Ionicons name="search" size={24} color={colors.text} />
-        </Pressable>
+        <View style={[styles.side, styles.right]}>
+          <Pressable onPress={() => router.push('/stories')} hitSlop={6} accessibilityLabel="Истории">
+            <Ionicons name="albums-outline" size={22} color={colors.text} />
+          </Pressable>
+          <Pressable onPress={() => router.push('/search')} hitSlop={6} accessibilityLabel="Поиск">
+            <Ionicons name="search" size={24} color={colors.text} />
+          </Pressable>
+        </View>
       </View>
     </View>
   );
@@ -116,6 +121,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
   },
   side: { width: 64 },
+  right: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   logo: { color: colors.accent, fontWeight: '800', fontSize: font.lg, letterSpacing: -0.5 },
   tabs: { flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: space.md },
   sep: { width: 1, height: 12, backgroundColor: 'rgba(255,255,255,0.35)' },

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +14,7 @@ import { colors, font, radius, space } from '../../theme';
 
 export default function NewConversationScreen() {
   const router = useRouter();
+  const { watchVideoId } = useLocalSearchParams<{ watchVideoId?: string }>();
   const insets = useSafeAreaInsets();
   const { me, refreshChatUnread } = useSession();
   const [query, setQuery] = useState('');
@@ -59,7 +60,7 @@ export default function NewConversationScreen() {
     try {
       const chat = await api.openChat(person.id);
       refreshChatUnread();
-      if (mounted.current) router.replace({ pathname: '/messages/[id]', params: { id: String(chat.id) } });
+      if (mounted.current) router.replace({ pathname: '/messages/[id]', params: { id: String(chat.id), ...(watchVideoId ? { watchVideoId } : {}) } });
     } catch (error) {
       setOpenError(describeError(error));
     } finally {
@@ -70,7 +71,7 @@ export default function NewConversationScreen() {
 
   return (
     <View style={[styles.screen, { paddingBottom: insets.bottom }]}>
-      <BackHeader title="Новый чат" />
+      <BackHeader title={watchVideoId ? 'С кем смотреть?' : 'Новый чат'} />
       <View style={styles.search}>
         <Ionicons name="search" size={20} color={colors.textMuted} />
         <TextInput

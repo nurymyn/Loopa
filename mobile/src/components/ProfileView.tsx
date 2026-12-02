@@ -8,6 +8,7 @@ import type { Profile, ProfileTab, Video } from '../lib/types';
 import { colors, font, radius, space } from '../theme';
 import { Avatar } from './Avatar';
 import { EmptyState, ErrorState } from './ErrorState';
+import { FeatureButton, featureStyles } from './FeatureScreen';
 import { FollowButton } from './PersonRow';
 import { GridSkeleton, Skeleton } from './Skeleton';
 import { VideoGrid } from './VideoGrid';
@@ -37,6 +38,8 @@ export function ProfileView({ handle, topInset }: { handle: string; topInset: nu
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [openingChat, setOpeningChat] = useState(false);
+  const [chatError, setChatError] = useState('');
 
   const loadProfile = useCallback(async () => {
     try {
@@ -109,6 +112,17 @@ export function ProfileView({ handle, topInset }: { handle: string; topInset: nu
     Share.share({ message: `${profile.displayName} (@${profile.handle}) в Loopa — ${API_URL}` }).catch(() => {});
   };
 
+  const openChat = async () => {
+    if (!profile || openingChat) return;
+    setOpeningChat(true);
+    setChatError('');
+    try {
+      const chat = await api.openChat(profile.id);
+      router.push({ pathname: '/messages/[id]', params: { id: String(chat.id) } });
+    } catch (err) { setChatError(describeError(err)); }
+    finally { setOpeningChat(false); }
+  };
+
   if (error && !profile) return <ErrorState message={error} onRetry={loadProfile} />;
 
   const tabs: Tab[] = profile?.isMe ? ['videos', 'reposts', 'saved', 'liked'] : ['videos', 'reposts', 'liked'];
@@ -156,6 +170,16 @@ export function ProfileView({ handle, topInset }: { handle: string; topInset: nu
             </Pressable>
           </View>
 
+          <View style={featureStyles.row}>
+            {profile.isMe ? (
+              <>
+                <FeatureButton label="История" icon="time-outline" onPress={() => router.push('/history')} />
+                <FeatureButton label="Студия" icon="stats-chart-outline" onPress={() => router.push('/studio')} />
+              </>
+            ) : <FeatureButton label="Написать" icon="chatbubble-outline"
+              onPress={openChat} disabled={openingChat} />}
+          </View>
+          {chatError ? <Text style={featureStyles.error}>{chatError}</Text> : null}
           {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
         </View>
       ) : (

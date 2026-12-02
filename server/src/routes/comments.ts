@@ -6,6 +6,7 @@ import { decodeCursor, encodeCursor, parseLimit, type TimeCursor } from '../lib/
 import { notify } from '../lib/notify.js';
 import { parseId } from './videos.js';
 import { baseUrl, mediaUrl } from '../lib/urls.js';
+import { requireVisibleVideo } from '../lib/video-access.js';
 import type { UserSummary } from '../lib/users.js';
 
 interface CommentRow {
@@ -41,6 +42,7 @@ const COMMENT_SELECT = `
          u.id AS author_id, u.handle, u.display_name, u.avatar_color, u.avatar_path,
          EXISTS (SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) AS liked
   FROM comments c JOIN users u ON u.id = c.author_id
+  JOIN visible_videos($1) vv ON vv.id = c.video_id
 `;
 
 function toDto(r: CommentRow, base: string): CommentDto {
@@ -75,6 +77,7 @@ export const commentRoutes: FastifyPluginAsync = async (app) => {
     '/videos/:id/comments',
     async (req) => {
       const videoId = parseId(req.params.id);
+      await requireVisibleVideo(pool, videoId, req.userId);
       const limit = parseLimit(req.query.limit, 20, 50);
       const c = decodeCursor<TimeCursor>(req.query.cursor);
       const { rows } = await pool.query<CommentRow>(
@@ -100,6 +103,7 @@ export const commentRoutes: FastifyPluginAsync = async (app) => {
   /** Replies to one comment, oldest first. */
   app.get<{ Params: { id: string } }>('/comments/:id/replies', async (req) => {
     const id = parseId(req.params.id);
+    await commentById(pool, req.userId, id, baseUrl(req));
     const { rows } = await pool.query<CommentRow>(
       `${COMMENT_SELECT} WHERE c.parent_id = $2 ORDER BY c.created_at, c.id LIMIT 100`,
       [req.userId, id],
@@ -117,8 +121,7 @@ export const commentRoutes: FastifyPluginAsync = async (app) => {
       const parentId = req.body?.parentId ? parseId(String(req.body.parentId)) : null;
 
       const created = await withTransaction(async (db) => {
-        const v = await db.query<{ author_id: number }>('SELECT author_id FROM videos WHERE id = $1', [videoId]);
-        if (!v.rows[0]) throw notFound('Video not found');
+        const v = await requireVisibleVideo(db, videoId, userId);
         let parentAuthor: number | null = null;
         if (parentId) {
           const p = await db.query<{ author_id: number; video_id: number; parent_id: number | null }>(
@@ -134,8 +137,8 @@ export const commentRoutes: FastifyPluginAsync = async (app) => {
           [videoId, userId, parentId, body],
         );
         const commentId = ins.rows[0].id;
-        await notify(db, { recipientId: v.rows[0].author_id, actorId: userId, type: 'comment', videoId, commentId });
-        if (parentAuthor && parentAuthor !== v.rows[0].author_id) {
+        await notify(db, { recipientId: v.author_id, actorId: userId, type: 'comment', videoId, commentId });
+        if (parentAuthor && parentAuthor !== v.author_id) {
           await notify(db, { recipientId: parentAuthor, actorId: userId, type: 'reply', videoId, commentId });
         }
         return commentById(db, userId, commentId, baseUrl(req));
@@ -165,6 +168,7 @@ export const commentRoutes: FastifyPluginAsync = async (app) => {
   app.delete<{ Params: { id: string } }>('/comments/:id/like', async (req) => {
     const userId = requireUser(req);
     const id = parseId(req.params.id);
+    await commentById(pool, userId, id, baseUrl(req));
     await pool.query('DELETE FROM comment_likes WHERE user_id = $1 AND comment_id = $2', [userId, id]);
     return commentById(pool, userId, id, baseUrl(req));
   });

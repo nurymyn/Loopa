@@ -33,6 +33,7 @@
         }
       ],
       "expo-video",
+      ["expo-audio", { "microphonePermission": "Loopa записывает голосовые сообщения и реакции." }],
       [
         "expo-image-picker",
         {

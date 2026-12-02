@@ -6,6 +6,8 @@ import { baseUrl } from '../lib/urls.js';
 import { queryVideos } from '../lib/videos.js';
 import { notify, retractNotification } from '../lib/notify.js';
 
+import { requireVisibleVideo } from '../lib/video-access.js';
+
 type IdParams = { Params: { id: string } };
 
 export function parseId(raw: string): number {
@@ -14,10 +16,8 @@ export function parseId(raw: string): number {
   return id;
 }
 
-async function videoAuthor(db: Db, videoId: number): Promise<number> {
-  const { rows } = await db.query<{ author_id: number }>('SELECT author_id FROM videos WHERE id = $1', [videoId]);
-  if (!rows[0]) throw notFound('Video not found');
-  return rows[0].author_id;
+async function videoAuthor(db: Db, videoId: number, viewerId: number | null): Promise<number> {
+  return (await requireVisibleVideo(db, videoId, viewerId)).author_id;
 }
 
 async function counters(db: Db, videoId: number) {
@@ -53,7 +53,7 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
     const userId = requireUser(req);
     const id = parseId(req.params.id);
     return withTransaction(async (db) => {
-      const authorId = await videoAuthor(db, id);
+      const authorId = await videoAuthor(db, id, userId);
       const ins = await db.query(
         'INSERT INTO likes (user_id, video_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
         [userId, id],
@@ -67,7 +67,7 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
     const userId = requireUser(req);
     const id = parseId(req.params.id);
     return withTransaction(async (db) => {
-      const authorId = await videoAuthor(db, id);
+      const authorId = await videoAuthor(db, id, userId);
       const del = await db.query('DELETE FROM likes WHERE user_id = $1 AND video_id = $2', [userId, id]);
       if (del.rowCount) await retractNotification(db, { recipientId: authorId, actorId: userId, type: 'like', videoId: id });
       return { liked: false, ...(await counters(db, id)) };
@@ -79,7 +79,7 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
   app.post<IdParams>('/videos/:id/save', async (req) => {
     const userId = requireUser(req);
     const id = parseId(req.params.id);
-    await videoAuthor(pool, id);
+    await videoAuthor(pool, id, req.userId);
     await pool.query('INSERT INTO saves (user_id, video_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, id]);
     return { saved: true, ...(await counters(pool, id)) };
   });
@@ -87,7 +87,7 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
   app.delete<IdParams>('/videos/:id/save', async (req) => {
     const userId = requireUser(req);
     const id = parseId(req.params.id);
-    await videoAuthor(pool, id);
+    await videoAuthor(pool, id, req.userId);
     await pool.query('DELETE FROM saves WHERE user_id = $1 AND video_id = $2', [userId, id]);
     return { saved: false, ...(await counters(pool, id)) };
   });
@@ -96,7 +96,8 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<IdParams>('/videos/:id/share', async (req) => {
     const id = parseId(req.params.id);
-    await videoAuthor(pool, id);
+    const video = await requireVisibleVideo(pool, id, req.userId);
+    if (video.visibility !== 'public') throw badRequest('Публикация доступна только близким друзьям');
     await pool.query('INSERT INTO shares (user_id, video_id) VALUES ($1, $2)', [req.userId, id]);
     return { url: `${baseUrl(req)}/v/${id}`, ...(await counters(pool, id)) };
   });
@@ -107,7 +108,7 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
     const userId = requireUser(req);
     const id = parseId(req.params.id);
     return withTransaction(async (db) => {
-      const authorId = await videoAuthor(db, id);
+      const authorId = await videoAuthor(db, id, userId);
       if (authorId === userId) throw badRequest('You cannot repost your own video');
       const ins = await db.query('INSERT INTO reposts (user_id, video_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, id]);
       if (ins.rowCount) await notify(db, { recipientId: authorId, actorId: userId, type: 'repost', videoId: id });
@@ -119,7 +120,7 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
     const userId = requireUser(req);
     const id = parseId(req.params.id);
     return withTransaction(async (db) => {
-      const authorId = await videoAuthor(db, id);
+      const authorId = await videoAuthor(db, id, userId);
       const del = await db.query('DELETE FROM reposts WHERE user_id = $1 AND video_id = $2', [userId, id]);
       if (del.rowCount) await retractNotification(db, { recipientId: authorId, actorId: userId, type: 'repost', videoId: id });
       return { reposted: false, ...(await counters(db, id)) };
@@ -128,16 +129,19 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
 
   // Views: the app reports one row per playback session. --------------------
 
-  app.post<IdParams & { Body: { watchedMs?: number; completed?: boolean } }>(
+  app.post<IdParams & { Body: { watchedMs?: number; completed?: boolean; positionMs?: number } }>(
     '/videos/:id/view',
-    async (req: FastifyRequest<IdParams & { Body: { watchedMs?: number; completed?: boolean } }>) => {
+    async (req: FastifyRequest<IdParams & { Body: { watchedMs?: number; completed?: boolean; positionMs?: number } }>) => {
       const id = parseId(req.params.id);
       const watchedMs = Math.max(0, Math.min(Math.floor(Number(req.body?.watchedMs ?? 0)) || 0, 3_600_000));
       const completed = req.body?.completed === true;
-      await videoAuthor(pool, id);
+      const video = await requireVisibleVideo(pool, id, req.userId);
+      const raw = req.body?.positionMs;
+      const positionMs = typeof raw === 'number' && Number.isFinite(raw)
+        ? Math.max(0, Math.min(Math.round(raw), video.duration_ms || 3_600_000)) : null;
       await pool.query(
-        'INSERT INTO views (user_id, video_id, watched_ms, completed) VALUES ($1, $2, $3, $4)',
-        [req.userId, id, watchedMs, completed],
+        'INSERT INTO views (user_id, video_id, watched_ms, completed, position_ms) VALUES ($1, $2, $3, $4, $5)',
+        [req.userId, id, watchedMs, completed, positionMs],
       );
       return { ok: true, ...(await counters(pool, id)) };
     },

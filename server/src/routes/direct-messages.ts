@@ -3,12 +3,13 @@ import { requireUser } from '../auth.js';
 import { pool, withTransaction, type Db } from '../db.js';
 import { decodeCursor, encodeCursor, parseLimit, type TimeCursor } from '../lib/cursor.js';
 import { badRequest, forbidden, HttpError, notFound } from '../lib/errors.js';
+import { resourceMediaUrl } from '../lib/private-media.js';
 import { baseUrl } from '../lib/urls.js';
 import { toUserSummary, USER_COLUMNS, type UserRow } from '../lib/users.js';
 
 type Status = 'pending' | 'accepted' | 'declined';
 type ListQuery = { box?: string; limit?: string; cursor?: string };
-type ThreadQuery = { limit?: string; cursor?: string; after?: string };
+type ThreadQuery = { limit?: string; cursor?: string; after?: string; q?: string };
 type ConversationParams = { Params: { id: string } };
 
 const ROOT = '/conversations';
@@ -16,11 +17,13 @@ const MAX_MESSAGE_LENGTH = 2000;
 const MEMBER_ONLY = '(c.user_low_id = $1 OR c.user_high_id = $1)';
 const NOT_FOUND = 'Чат не найден';
 
-interface MessageRow {
+export interface MessageRow {
   id: number;
   sender_id: number;
-  body: string;
+  body: string | null;
   created_at: Date;
+  audio_path?: string | null;
+  transcript?: string | null;
 }
 
 interface Message {
@@ -28,6 +31,8 @@ interface Message {
   senderId: number;
   body: string;
   createdAt: string;
+  audioUrl?: string | null;
+  transcript?: string | null;
 }
 
 interface ConversationRow extends UserRow {
@@ -47,7 +52,7 @@ interface ConversationAccess {
 const CONVERSATION_SELECT = `
   SELECT ${USER_COLUMNS}, c.id AS conversation_id, c.status, c.requested_by, c.updated_at,
          CASE WHEN latest.id IS NOT NULL THEN json_build_object(
-           'id', latest.id, 'senderId', latest.sender_id, 'body', latest.body, 'createdAt', latest.created_at
+           'id', latest.id, 'senderId', latest.sender_id, 'body', coalesce(latest.body, 'Голосовое сообщение'), 'createdAt', latest.created_at
          ) END AS last_message,
          (SELECT count(*)::int FROM direct_messages m
           WHERE m.conversation_id = c.id AND m.sender_id <> $1 AND m.read_at IS NULL) AS unread_count
@@ -85,8 +90,11 @@ function messageCursor(raw: string | undefined): number | null {
   return cursor.id;
 }
 
-function toMessage(row: MessageRow): Message {
-  return { id: row.id, senderId: row.sender_id, body: row.body, createdAt: row.created_at.toISOString() };
+export function toDirectMessage(row: MessageRow, base: string, viewer: number): Message {
+  return {
+    id: row.id, senderId: row.sender_id, body: row.body ?? 'Голосовое сообщение', createdAt: row.created_at.toISOString(),
+    ...(row.audio_path ? { audioUrl: resourceMediaUrl(base, row.audio_path, row.id, viewer, 'messages'), transcript: row.transcript ?? null } : {}),
+  };
 }
 
 function toConversation(row: ConversationRow, viewer: number, base: string) {
@@ -117,6 +125,11 @@ async function conversationAccess(db: Db, viewer: number, id: number, lock = fal
   );
   if (!rows[0]) throw notFound(NOT_FOUND);
   return rows[0];
+}
+
+export async function requireAcceptedConversation(db: Db, viewer: number, id: number, lock = false): Promise<void> {
+  const current = await conversationAccess(db, viewer, id, lock);
+  if (current.status !== 'accepted') throw forbidden('Сначала получатель должен принять запрос');
 }
 
 export const directMessageRoutes: FastifyPluginAsync = async (app) => {
@@ -200,19 +213,21 @@ export const directMessageRoutes: FastifyPluginAsync = async (app) => {
     const after = req.query.after === undefined ? null : routeId(req.query.after);
     if (before !== null && after !== null) throw badRequest('Укажите только один курсор');
     const limit = Math.max(1, parseLimit(req.query.limit, 40, 50));
+    const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120).toLowerCase() : '';
     const { rows } = await pool.query<MessageRow>(
-      `SELECT id, sender_id, body, created_at FROM direct_messages
+      `SELECT id, sender_id, body, created_at, audio_path, transcript FROM direct_messages
        WHERE conversation_id = $1
          AND ($2::bigint IS NULL OR id < $2)
          AND ($3::bigint IS NULL OR id > $3)
+         AND ($5 = '' OR strpos(lower(coalesce(body, transcript, '')), $5) > 0)
        ORDER BY id ${after === null ? 'DESC' : 'ASC'} LIMIT $4`,
-      [id, before, after, limit + 1],
+      [id, before, after, limit + 1, query],
     );
     const page = rows.slice(0, limit);
     const last = page.at(-1);
     return {
       conversation,
-      items: page.map(toMessage),
+      items: page.map((message) => toDirectMessage(message, baseUrl(req), viewer)),
       nextCursor: after === null && rows.length > limit && last ? encodeCursor({ id: last.id }) : null,
     };
   });
@@ -255,8 +270,7 @@ export const directMessageRoutes: FastifyPluginAsync = async (app) => {
 
       const result = await withTransaction(async (db) => {
         // Allocate message IDs in delivery order within each chat, including concurrent sends.
-        const { status } = await conversationAccess(db, viewer, id, true);
-        if (status !== 'accepted') throw forbidden('Сначала получатель должен принять запрос');
+        await requireAcceptedConversation(db, viewer, id, true);
         const { rows } = await db.query<MessageRow>(
           `INSERT INTO direct_messages (conversation_id, sender_id, client_id, body)
            VALUES ($1, $2, $3, $4)
@@ -276,7 +290,7 @@ export const directMessageRoutes: FastifyPluginAsync = async (app) => {
         if (existing.rows[0]?.body !== body) throw new HttpError(409, 'Это сообщение уже было отправлено');
         return { message: existing.rows[0], created: false };
       });
-      return reply.code(result.created ? 201 : 200).send(toMessage(result.message));
+      return reply.code(result.created ? 201 : 200).send(toDirectMessage(result.message, baseUrl(req), viewer));
     },
   );
 

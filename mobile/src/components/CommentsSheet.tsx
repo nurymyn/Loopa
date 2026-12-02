@@ -172,6 +172,14 @@ export function CommentsSheet({ video, onClose, onTotalChange }: Props) {
           >
             <Text style={[styles.metaText, styles.replyLink]}>Ответить</Text>
           </Pressable>
+          {video?.visibility === 'public' && video.kind === 'video' && video.mediaType !== 'photo' ? (
+            <Pressable hitSlop={5} onPress={() => {
+              close();
+              router.push({ pathname: '/record', params: { replyCommentId: String(c.id) } });
+            }}>
+              <Text style={[styles.metaText, styles.replyLink]}>Видеоответ</Text>
+            </Pressable>
+          ) : null}
         </View>
         {!isReply && c.replyCount > 0 && !replies[c.id] ? (
           <Pressable onPress={() => showReplies(c)} hitSlop={6}>

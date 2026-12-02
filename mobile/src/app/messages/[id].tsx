@@ -2,14 +2,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '../../components/Avatar';
 import { BackHeader } from '../../components/BackHeader';
 import { EmptyState, ErrorState } from '../../components/ErrorState';
 import { ListSkeleton } from '../../components/Skeleton';
-import { api, describeError } from '../../lib/api';
+import { FeatureButton, Field } from '../../components/FeatureScreen';
+import { VoiceComposer, VoicePlayback } from '../../components/VoiceComposer';
+import { ThreadWatch } from '../../components/ThreadWatch';
+import { api, describeError, type UploadFile } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import type { DirectConversation, DirectMessage } from '../../lib/types';
@@ -27,11 +30,11 @@ function mergeMessages(current: DirectMessage[], fresh: DirectMessage[]) {
 }
 
 export default function MessageThreadScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  return <Thread key={id} id={id ?? ''} />;
+  const { id, watchVideoId } = useLocalSearchParams<{ id: string; watchVideoId?: string }>();
+  return <Thread key={id} id={id ?? ''} watchVideoId={watchVideoId} />;
 }
 
-function Thread({ id }: { id: string }) {
+function Thread({ id, watchVideoId }: { id: string; watchVideoId?: string }) {
   const insets = useSafeAreaInsets();
   const focused = useFocused();
   const active = useAppActive();
@@ -45,6 +48,13 @@ function Thread({ id }: { id: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [transcribing, setTranscribing] = useState<number | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const [matches, setMatches] = useState<DirectMessage[] | null>(null);
+  const [matchCursor, setMatchCursor] = useState<string | null>(null);
+  const voiceAttempt = useRef<{ uri: string; clientId: string } | null>(null);
   const list = useRef<FlatList<DirectMessage>>(null);
   const polling = useRef(false);
   const visible = useRef(false);
@@ -161,10 +171,84 @@ function Thread({ id }: { id: string }) {
     }
   };
 
+
+  const openTranscript = (message: DirectMessage) => {
+    const recognize = async () => {
+      setTranscribing(message.id);
+      setActionError(null);
+      try {
+        const result = await api.transcribe(id, message.id);
+        setMessages((list) => mergeMessages(list, [result]));
+        setMatches((list) => list?.map((item) => item.id === result.id ? result : item) ?? null);
+      } catch (err) {
+        setActionError(describeError(err));
+      } finally {
+        setTranscribing(null);
+      }
+    };
+    const notice = 'Для расшифровки аудио будет отправлено сервису OpenAI.';
+    if (Platform.OS === 'web') {
+      if (window.confirm(notice)) void recognize();
+    } else {
+      Alert.alert('Расшифровать сообщение?', notice, [
+        { text: 'Отмена', style: 'cancel' }, { text: 'Расшифровать', onPress: recognize },
+      ]);
+    }
+  };
+
+  const sendVoice = async (file: UploadFile) => {
+    if (voiceAttempt.current?.uri !== file.uri) {
+      voiceAttempt.current = { uri: file.uri, clientId: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) };
+    }
+    const sent = await api.sendVoice(id, file, voiceAttempt.current.clientId);
+    voiceAttempt.current = null;
+    setMessages((list) => mergeMessages(list, [sent]));
+    setVoiceOpen(false);
+    void load();
+  };
+
+  const showSearch = conversation?.status === 'accepted' && searching;
+  const needle = showSearch ? query.trim() : '';
+  const displayed = needle ? matches ?? [] : messages;
+  useEffect(() => {
+    if (!needle) return;
+    let live = true;
+    setMatches(null);
+    setMatchCursor(null);
+    const timer = setTimeout(() => {
+      api.chatThread(id, { q: needle }).then((page) => {
+        if (!live) return;
+        setMatches(page.items);
+        setMatchCursor(page.nextCursor);
+      }).catch((err) => { if (live) setActionError(describeError(err)); });
+    }, 250);
+    return () => { live = false; clearTimeout(timer); };
+  }, [id, needle]);
+
+  const loadMatches = async () => {
+    if (!matchCursor || fetchingOlder.current) return;
+    fetchingOlder.current = true;
+    setLoadingOlder(true);
+    try {
+      const page = await api.chatThread(id, { q: needle, cursor: matchCursor });
+      setMatches((items) => mergeMessages(items ?? [], page.items));
+      setMatchCursor(page.nextCursor);
+    } catch (err) {
+      setActionError(describeError(err));
+    } finally {
+      fetchingOlder.current = false;
+      setLoadingOlder(false);
+    }
+  };
+
   const error = actionError ?? loadError;
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.screen}>
-      <BackHeader title={conversation?.person.displayName ?? 'Чат'} />
+      <BackHeader title={conversation?.person.displayName ?? 'Чат'} right={conversation?.status === 'accepted' ? (
+        <Pressable accessibilityLabel="Поиск в чате" onPress={() => setSearching((on) => !on)} hitSlop={8}>
+          <Ionicons name={searching ? 'close' : 'search'} size={22} color={colors.text} />
+        </Pressable>
+      ) : undefined} />
       {!conversation ? (
         loadError ? <ErrorState message={loadError} onRetry={load} /> : <ListSkeleton />
       ) : (
@@ -172,16 +256,19 @@ function Thread({ id }: { id: string }) {
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           {conversation.status === 'accepted' ? (
             <>
-              {messages.length === 0 ? (
-                <EmptyState icon="chatbubble-outline" text="Напишите первое сообщение" />
+              <ThreadWatch id={id} viewer={viewer} active={focused && active} watchVideoId={watchVideoId} />
+              {showSearch ? <View style={styles.controls}><Field label="Поиск по сообщениям и расшифровкам"
+                value={query} onChangeText={setQuery} maxLength={120} autoFocus /></View> : null}
+              {needle && !matches ? <ActivityIndicator color={colors.accent} /> : displayed.length === 0 ? (
+                <EmptyState icon="chatbubble-outline" text={needle ? 'Совпадений нет' : 'Напишите первое сообщение'} />
               ) : (
                 <FlatList
                   ref={list}
                   inverted
-                  data={messages}
+                  data={displayed}
                   keyExtractor={(message) => String(message.id)}
                   contentContainerStyle={styles.messages}
-                  onEndReached={() => void loadOlder()}
+                  onEndReached={() => void (needle ? loadMatches() : loadOlder())}
                   onEndReachedThreshold={0.35}
                   keyboardShouldPersistTaps="handled"
                   ListFooterComponent={loadingOlder ? <ActivityIndicator color={colors.accent} style={styles.spinner} /> : undefined}
@@ -189,13 +276,20 @@ function Thread({ id }: { id: string }) {
                     const own = item.senderId === viewer;
                     return (
                       <View style={[styles.bubble, own ? styles.outgoing : styles.incoming]}>
-                        <Text style={own ? styles.outgoingText : styles.incomingText} selectable>{item.body}</Text>
+                        {item.audioUrl ? <VoicePlayback url={item.audioUrl} /> :
+                          <Text style={own ? styles.outgoingText : styles.incomingText} selectable>{item.body}</Text>}
+                        {item.audioUrl && item.transcript != null ?
+                          <Text style={own ? styles.outgoingText : styles.incomingText} selectable>{item.transcript || 'Речь не распознана.'}</Text> : null}
+                        {item.audioUrl && item.transcript == null ? <FeatureButton
+                          label={transcribing === item.id ? 'Распознаём…' : 'Расшифровать'}
+                          disabled={transcribing !== null} onPress={() => openTranscript(item)} /> : null}
                         <Text style={[styles.time, own && styles.outgoingTime]}>{timeAgo(item.createdAt)}</Text>
                       </View>
                     );
                   }}
                 />
               )}
+              {voiceOpen ? <View style={styles.controls}><VoiceComposer send={sendVoice} disabled={busy} /></View> : null}
               <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, space.sm) }]}>
                 <TextInput
                   accessibilityLabel="Сообщение"
@@ -208,6 +302,10 @@ function Thread({ id }: { id: string }) {
                   style={styles.input}
                   value={draft}
                 />
+                <Pressable accessibilityRole="button" accessibilityLabel={voiceOpen ? 'Закрыть запись' : 'Записать голосовое'}
+                  onPress={() => setVoiceOpen((on) => !on)} style={[styles.send, styles.voice]}>
+                  <Ionicons name={voiceOpen ? 'close' : 'mic-outline'} size={20} color={colors.text} />
+                </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Отправить сообщение"
@@ -283,6 +381,8 @@ const styles = StyleSheet.create({
     width: 44, height: 44, borderRadius: radius.md, alignItems: 'center',
     justifyContent: 'center', backgroundColor: colors.accent,
   },
+  controls: { paddingHorizontal: space.lg, paddingVertical: space.sm },
+  voice: { backgroundColor: colors.surfaceRaised },
   disabled: { opacity: 0.45 },
   error: { color: colors.danger, marginHorizontal: space.lg, paddingVertical: space.sm, fontSize: font.sm },
   spinner: { margin: space.lg },
