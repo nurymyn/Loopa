@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthScreen } from '../components/AuthScreen';
 import { ErrorState } from '../components/ErrorState';
 import { Skeleton } from '../components/Skeleton';
+import { PurchaseProvider } from '../lib/purchases';
 import { SessionProvider, useSession } from '../lib/session';
 import { colors, font } from '../theme';
 
@@ -39,19 +40,20 @@ function Gate() {
     );
   }
   return (
-    <Stack
-      key={me?.id}
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: colors.bg },
-        animation: 'slide_from_right',
-      }}
-    >
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="publish" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
-      <Stack.Screen name="record" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
-      <Stack.Screen name="interests" options={{ animation: 'fade_from_bottom' }} />
-    </Stack>
+    <PurchaseProvider key={me?.id}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.bg },
+          animation: 'slide_from_right',
+        }}
+      >
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="publish" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="record" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="interests" options={{ animation: 'fade_from_bottom' }} />
+      </Stack>
+    </PurchaseProvider>
   );
 }
 

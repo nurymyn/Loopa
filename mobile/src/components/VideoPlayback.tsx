@@ -37,10 +37,10 @@ export function VideoPlayback({ video, active, visible, playing, muted, bottomIn
   const flush = useCallback(() => {
     const last = visit.current;
     if (last.ms > 0 || last.completed) {
-      void api.view(video.id, Math.round(last.ms), last.completed, Math.round(last.position * 1000)).catch(() => {});
+      void api.view(video.id, Math.round(last.ms), last.completed, Math.round(last.position * 1000), video.promotionToken).catch(() => {});
     }
     visit.current = { ms: 0, position: last.position, completed: false, last: null };
-  }, [video.id]);
+  }, [video.id, video.promotionToken]);
   useEffect(() => () => flush(), [flush]);
   useEffect(() => { if (!active) flush(); }, [active, flush]);
 

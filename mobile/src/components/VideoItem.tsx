@@ -166,6 +166,11 @@ export function VideoItem(props: Props) {
       </View>
       <View style={[styles.bottom, { paddingBottom: space.xxl + space.md + bottomInset }]} pointerEvents="box-none">
         <View style={styles.meta} pointerEvents="box-none">
+          {video.recommendation?.reason === 'promoted' ? (
+            <View style={styles.sponsored} pointerEvents="none">
+              <Text style={styles.sponsoredText}>Реклама</Text>
+            </View>
+          ) : null}
           <Pressable onPress={() => props.onAuthor(video.author.handle)} hitSlop={6}>
             <Text style={styles.handle}>@{video.author.handle}</Text>
           </Pressable>
@@ -233,6 +238,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     paddingHorizontal: space.md,
   },
+  sponsored: { alignSelf: 'flex-start', backgroundColor: colors.onAccent, paddingHorizontal: space.sm,
+    paddingVertical: space.xs, borderRadius: space.xs },
+  sponsoredText: { color: colors.accent, fontWeight: '700', fontSize: font.sm },
   meta: { flex: 1, paddingRight: space.md, gap: 6 },
   handle: { color: colors.text, fontWeight: '700', fontSize: font.md + 1, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 3 },
   caption: { color: colors.text, fontSize: font.sm + 1, lineHeight: 19, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 3 },

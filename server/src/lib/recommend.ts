@@ -74,7 +74,8 @@ export interface ForYouCursor {
 
 export interface RankedPick {
   id: number;
-  reason: 'yours' | 'interest' | 'popular' | 'explore';
+  reason: 'yours' | 'interest' | 'popular' | 'explore' | 'promoted';
+  promotionId?: number;
   score: number;
 }
 
@@ -86,6 +87,7 @@ interface Candidate {
   tags: string[];
   completed: boolean;
   fresh_own: boolean;
+  promotion_id: number | null;
 }
 
 /** Small deterministic PRNG so a given cursor always yields the same page. */
@@ -105,6 +107,7 @@ export async function rankForYou(
   viewerId: number | null,
   cursor: ForYouCursor | null,
   limit: number,
+  environment = 'off',
 ): Promise<{ picks: RankedPick[]; next: ForYouCursor | null }> {
   const seed = cursor?.seed ?? Math.floor(Math.random() * 2 ** 31);
   let seen = new Set(cursor?.seen ?? []);
@@ -115,10 +118,16 @@ export async function rankForYou(
             EXTRACT(EPOCH FROM (now() - v.created_at)) / 86400 AS age_days,
             COALESCE((SELECT array_agg(tag_slug) FROM video_tags vt WHERE vt.video_id = v.id), '{}') AS tags,
             EXISTS (SELECT 1 FROM views w WHERE w.video_id = v.id AND w.user_id = $1 AND w.completed) AS completed,
-            (v.author_id = $1 AND v.created_at > now() - interval '15 minutes') AS fresh_own
+            (v.author_id = $1 AND v.created_at > now() - interval '15 minutes') AS fresh_own,
+            promo.id AS promotion_id
      FROM visible_videos($1) v
+     LEFT JOIN video_promotions promo ON promo.video_id=v.id AND promo.user_id=v.author_id
+       AND v.author_id<>$1 AND v.visibility='public' AND v.media_type='video'
+       AND promo.environment=$2 AND promo.revoked_at IS NULL
+       AND promo.starts_at<=now() AND now()<promo.ends_at
+       AND NOT EXISTS (SELECT 1 FROM promotion_viewers pv WHERE pv.promotion_id=promo.id AND pv.viewer_id=$1)
      WHERE v.kind = 'video' AND NOT EXISTS (SELECT 1 FROM videos pair WHERE pair.paired_video_id = v.id)`,
-    [viewerId],
+    [viewerId, environment],
   );
   if (candidates.length === 0) return { picks: [], next: null };
 
@@ -146,6 +155,10 @@ export async function rankForYou(
   }
 
   const rng = mulberry32(seed + seen.size * 7919);
+  // Reserve at most one placement, after an organic pick or pinned uploads.
+  // The same id enters the normal cursor so it cannot also occupy a second slot.
+  const campaigns = candidates.filter((c) => c.promotion_id != null && !seen.has(c.id));
+  let placement: Candidate | undefined = campaigns.length ? campaigns[Math.floor(rng() * campaigns.length)] : undefined;
   while (picks.length < limit) {
     let remaining = candidates.filter((c) => !seen.has(c.id));
     if (remaining.length === 0) {
@@ -156,6 +169,13 @@ export async function rankForYou(
     }
     let chosen: Candidate;
     let reason: RankedPick['reason'];
+    if (placement && (picks.length > 0 || limit === 1 || remaining.length === 1)) {
+      picks.push({ id: placement.id, reason: 'promoted', score: 0, promotionId: placement.promotion_id! });
+      seen.add(placement.id);
+      placement = undefined;
+      continue;
+    }
+    if (placement) remaining = remaining.filter((c) => c.id !== placement?.id);
     if (rng() < EXPLORATION_RATE) {
       chosen = remaining[Math.floor(rng() * remaining.length)];
       reason = 'explore';

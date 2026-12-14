@@ -6,6 +6,7 @@ import { baseUrl } from '../lib/urls.js';
 import { queryVideos } from '../lib/videos.js';
 import { notify, retractNotification } from '../lib/notify.js';
 
+import { trackPromotion } from '../lib/promotions.js';
 import { requireVisibleVideo } from '../lib/video-access.js';
 
 type IdParams = { Params: { id: string } };
@@ -38,7 +39,7 @@ async function counters(db: Db, videoId: number) {
   };
 }
 
-export const videoRoutes: FastifyPluginAsync = async (app) => {
+export const videoRoutes: FastifyPluginAsync<{ environment: string }> = async (app, { environment }) => {
   app.get<IdParams>('/videos/:id', async (req) => {
     const id = parseId(req.params.id);
     const [video] = await queryVideos(pool, req.userId, 'WHERE v.id = $2', [id], baseUrl(req));
@@ -129,9 +130,9 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
 
   // Views: the app reports one row per playback session. --------------------
 
-  app.post<IdParams & { Body: { watchedMs?: number; completed?: boolean; positionMs?: number } }>(
+  app.post<IdParams & { Body: { watchedMs?: number; completed?: boolean; positionMs?: number; promotionToken?: string } }>(
     '/videos/:id/view',
-    async (req: FastifyRequest<IdParams & { Body: { watchedMs?: number; completed?: boolean; positionMs?: number } }>) => {
+    async (req: FastifyRequest<IdParams & { Body: { watchedMs?: number; completed?: boolean; positionMs?: number; promotionToken?: string } }>) => {
       const id = parseId(req.params.id);
       const watchedMs = Math.max(0, Math.min(Math.floor(Number(req.body?.watchedMs ?? 0)) || 0, 3_600_000));
       const completed = req.body?.completed === true;
@@ -143,6 +144,9 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
         'INSERT INTO views (user_id, video_id, watched_ms, completed, position_ms) VALUES ($1, $2, $3, $4, $5)',
         [req.userId, id, watchedMs, completed, positionMs],
       );
+      if (req.userId && watchedMs >= 1000 && video.visibility === 'public' && req.body?.promotionToken) {
+        await trackPromotion(pool, req.body.promotionToken, id, req.userId, environment);
+      }
       return { ok: true, ...(await counters(pool, id)) };
     },
   );

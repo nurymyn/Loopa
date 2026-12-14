@@ -17,7 +17,7 @@ file are in English. Repo: https://github.com/nurymyn/Loopa (public).
 
 | Path | What |
 |---|---|
-| `mobile/` | Expo SDK 58 app (React Native 0.88, expo-router). Must keep running in Expo Go: only modules bundled with Expo Go (expo-video, expo-camera, expo-image-picker, expo-secure-store, expo-haptics, expo-clipboard, react-native-svg, ...). No custom dev build. |
+| `mobile/` | Expo SDK 58 app (React Native 0.88, expo-router). Keep everyday development in Expo Go. Store purchases require a native build. Load expo-iap only on supported native clients, and keep purchases disabled on web and Expo Go. |
 | `mobile/src/app/` | Screens; file = route. `(tabs)/` is the bottom bar. |
 | `mobile/src/components/` | Feed, video item, sheets, grid, profile view, skeletons. |
 | `mobile/src/lib/` | `api.ts` (all HTTP calls), `session.tsx` (auth, mute, unread badge), `types.ts`, hooks. |

@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { pool } from '../db.js';
 import { requireUser } from '../auth.js';
 import { decodeCursor, encodeCursor, parseLimit, type TimeCursor } from '../lib/cursor.js';
+import { promotionToken } from '../lib/promotions.js';
 import { baseUrl } from '../lib/urls.js';
 import { queryVideos, videosByIds } from '../lib/videos.js';
 import { getInterests, rankForYou, type ForYouCursor } from '../lib/recommend.js';
@@ -11,15 +12,21 @@ interface FeedQuery {
   limit?: string;
 }
 
-export const feedRoutes: FastifyPluginAsync = async (app) => {
+export const feedRoutes: FastifyPluginAsync<{ environment: string }> = async (app, { environment }) => {
   app.get<{ Querystring: FeedQuery }>('/feed/for-you', async (req) => {
     const limit = parseLimit(req.query.limit, 5, 20);
     const cursor = decodeCursor<ForYouCursor>(req.query.cursor);
-    const { picks, next } = await rankForYou(pool, req.userId, cursor, limit);
+    const { picks, next } = await rankForYou(pool, req.userId, cursor, limit, environment);
     const videos = await videosByIds(pool, req.userId, picks.map((p) => p.id), baseUrl(req));
     const why = new Map(picks.map((p) => [p.id, p]));
     return {
-      items: videos.map((v) => ({ ...v, recommendation: { reason: why.get(v.id)!.reason, score: why.get(v.id)!.score } })),
+      items: videos.map((v) => {
+        const { reason, score, promotionId } = why.get(v.id)!;
+        return {
+          ...v, recommendation: { reason, score },
+          promotionToken: promotionId && req.userId ? promotionToken(promotionId, v.id, req.userId) : undefined,
+        };
+      }),
       nextCursor: next ? encodeCursor(next) : null,
     };
   });
