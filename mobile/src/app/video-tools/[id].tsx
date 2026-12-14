@@ -49,6 +49,10 @@ export default function VideoToolsScreen() {
       {error ? <Text style={featureStyles.error} accessibilityRole="alert">{error}</Text> : null}
       {message ? <Text style={featureStyles.body} accessibilityLiveRegion="polite">{message}</Text> : null}
       {!video && !error ? <ActivityIndicator color={colors.accent} /> : null}
+      {video && owner && original && video.mediaType === 'video' && !video.quoted && !video.paired ? (
+        <FeatureButton label="Продвинуть видео" icon="rocket-outline" primary
+          onPress={() => router.push({ pathname: '/promote/[id]', params: { id } })} />
+      ) : null}
       {video && original && video.mediaType !== 'photo' ? (
         <View style={featureStyles.group}>
           <Text style={featureStyles.title}>Луп и дуэт</Text>

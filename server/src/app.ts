@@ -3,6 +3,8 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
+import { createBilling, type Billing } from './lib/billing.js';
+import { promotionRoutes } from './routes/promotions.js';
 import { config } from './config.js';
 import { registerAuth } from './auth.js';
 import { HttpError } from './lib/errors.js';
@@ -25,7 +27,8 @@ import { revealRoutes } from './routes/reveal.js';
 import { studioRoutes } from './routes/studio.js';
 import { videoMediaRoutes } from './routes/video-media.js';
 
-export async function buildApp(opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
+export async function buildApp(opts: { logger?: boolean; billing?: Billing } = {}): Promise<FastifyInstance> {
+  const billing = opts.billing ?? createBilling();
   const app = Fastify({
     logger: opts.logger === false ? false : { level: config.logLevel },
     trustProxy: true,
@@ -70,8 +73,9 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   await app.register(
     async (api) => {
       await api.register(authRoutes);
-      await api.register(feedRoutes);
-      await api.register(videoRoutes);
+      await api.register(feedRoutes, { environment: billing.environment });
+      await api.register(videoRoutes, { environment: billing.environment });
+      await api.register(promotionRoutes, { billing });
       await api.register(commentRoutes);
       await api.register(userRoutes);
       await api.register(socialRoutes);

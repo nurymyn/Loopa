@@ -4,7 +4,7 @@ import type {
   HashtagHit,
   ConversationBox, ConversationThread, ConversationUnread, DirectConversation, DirectMessage,
   Analytics, LoopMap, Poll, PublishOptions, RevealPair, TimedReaction, WatchRoom,
-  ProfileTab,
+  ProfileTab, Promotion, PromotionStatus, Store,
   Comment,
   Counters,
   Interests,
@@ -148,8 +148,14 @@ export const api = {
   repost: (id: number, on: boolean) =>
     request<Counters & { reposted: boolean }>(on ? 'POST' : 'DELETE', `/videos/${id}/repost`),
   share: (id: number) => request<Counters & { url: string }>('POST', `/videos/${id}/share`),
-  view: (id: number, watchedMs: number, completed: boolean, positionMs: number) =>
-    request<Counters>('POST', `/videos/${id}/view`, { watchedMs, completed, positionMs }),
+  view: (id: number, watchedMs: number, completed: boolean, positionMs: number, promotionToken?: string) =>
+    request<Counters>('POST', `/videos/${id}/view`, { watchedMs, completed, positionMs, promotionToken }),
+
+  promotion: (id: number) => request<PromotionStatus>('GET', `/videos/${id}/promotion`),
+  checkout: (id: number, store: Store) =>
+    request<{ accountToken: string; productId: string }>('POST', `/videos/${id}/promotion/checkout`, { store }),
+  verifyPurchase: (store: Store, proof: string) =>
+    request<Promotion>('POST', '/promotions/verify', { store, proof }, 30000),
 
   comments: (videoId: number, cursor?: string | null) =>
     request<Page<Comment> & { total: number }>('GET', `/videos/${videoId}/comments${q({ cursor })}`),

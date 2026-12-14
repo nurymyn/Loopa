@@ -47,7 +47,28 @@ export interface Video {
   duet: { id: number; videoUrl: string; handle: string } | null;
   /** Client-only: unique key of this entry in a feed list. */
   listKey?: string;
-  recommendation?: { reason: 'yours' | 'interest' | 'popular' | 'explore'; score: number };
+  promotionToken?: string;
+  recommendation?: { reason: 'yours' | 'interest' | 'popular' | 'explore' | 'promoted'; score: number };
+}
+
+export type Store = 'apple' | 'google';
+
+export interface Promotion {
+  videoId: number;
+  store: Store;
+  active: boolean;
+  revoked: boolean;
+  startsAt: string;
+  endsAt: string;
+  reach: number;
+}
+
+export interface PromotionStatus {
+  personal: boolean;
+  productId: string;
+  environment: 'production' | 'sandbox' | 'off';
+  stores: Store[];
+  latest: Promotion | null;
 }
 
 export interface Page<T> {
