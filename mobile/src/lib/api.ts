@@ -4,7 +4,7 @@ import type {
   HashtagHit,
   ConversationBox, ConversationThread, ConversationUnread, DirectConversation, DirectMessage,
   Analytics, LoopMap, Poll, PublishOptions, RevealPair, TimedReaction, WatchRoom,
-  ProfileTab, Promotion, PromotionStatus, Store,
+  ProfileTab, PromotionStatus,
   Comment,
   Counters,
   Interests,
@@ -152,10 +152,7 @@ export const api = {
     request<Counters>('POST', `/videos/${id}/view`, { watchedMs, completed, positionMs, promotionToken }),
 
   promotion: (id: number) => request<PromotionStatus>('GET', `/videos/${id}/promotion`),
-  checkout: (id: number, store: Store) =>
-    request<{ accountToken: string; productId: string }>('POST', `/videos/${id}/promotion/checkout`, { store }),
-  verifyPurchase: (store: Store, proof: string) =>
-    request<Promotion>('POST', '/promotions/verify', { store, proof }, 30000),
+  startTrial: (id: number) => request<PromotionStatus>('POST', `/videos/${id}/promotion/trial`, { confirm: true }),
 
   comments: (videoId: number, cursor?: string | null) =>
     request<Page<Comment> & { total: number }>('GET', `/videos/${videoId}/comments${q({ cursor })}`),
