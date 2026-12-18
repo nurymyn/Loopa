@@ -3,9 +3,9 @@ import { Image } from 'expo-image';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { FeatureButton, FeatureScreen, featureStyles as ui } from '../../components/FeatureScreen';
+import { Field, FeatureButton, FeatureScreen, featureStyles as ui } from '../../components/FeatureScreen';
 import { api, describeError } from '../../lib/api';
-import { usePurchases } from '../../lib/purchases';
+import { cardProgress, cardText, isComplete, type FieldName, type Progress } from '../../lib/trialCard';
 import type { PromotionStatus, Video } from '../../lib/types';
 import { colors, font, radius, space } from '../../theme';
 
@@ -13,10 +13,70 @@ const when = (iso: string) => new Date(iso).toLocaleString('ru-RU', {
   day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
 });
 
+function TrialForm({ videoId, onSuccess }: { videoId: number; onSuccess: (info: PromotionStatus) => void }) {
+  const [counts, setCounts] = useState<Progress>({ number: 0, expiry: 0, code: 0 });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  function field(name: FieldName, label: string) {
+    return (
+      <Field label={label} value={cardText(name, counts[name])} editable={!busy}
+        keyboardType="number-pad" autoComplete="off" importantForAutofill="no" textContentType="none"
+        secureTextEntry={name === 'code'} onChangeText={(value) => {
+          const length = cardProgress(name, value);
+          setError(length === null ? 'Используйте только данные учебной карты выше.' : '');
+          setCounts((prev) => ({ ...prev, [name]: length ?? 0 }));
+        }} />
+    );
+  }
+
+  async function confirm() {
+    if (busy || !isComplete(counts)) return;
+    setBusy(true);
+    setError('');
+    try {
+      onSuccess(await api.startTrial(videoId));
+    } catch (e) {
+      setError(describeError(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <View style={ui.group}>
+        <Text style={styles.label}>Пробное продвижение</Text>
+        <Text style={ui.title}>24 часа в «Для вас»</Text>
+        <Text style={ui.body}>Ролик сможет попасть в рекомендации с пометкой о продвижении. Число просмотров не гарантируется.</Text>
+        <Text style={ui.note}>Один раз на аккаунт. Без списаний и автопродления.</Text>
+      </View>
+      <View style={ui.group}>
+        <View style={ui.row}>
+          <Ionicons name="card-outline" size={22} color={colors.accent} />
+          <Text style={styles.label}>Учебная карта Loopa</Text>
+        </View>
+        <Text style={ui.body}>Введите данные из примера. Не вводите настоящую карту.</Text>
+        <View style={styles.sample}>
+          <Text selectable style={ui.title}>{cardText('number')}</Text>
+          <Text style={ui.body}>Срок  {cardText('expiry')}     CVC  {cardText('code')}</Text>
+        </View>
+        {field('number', 'Номер учебной карты')}
+        <View style={ui.row}>
+          <View style={styles.caption}>{field('expiry', 'ММ/ГГ')}</View>
+          <View style={styles.caption}>{field('code', 'CVC')}</View>
+        </View>
+        {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
+        <Text style={ui.note}>Данные проверяются на устройстве. Банковской операции не будет.</Text>
+        <FeatureButton primary label={busy ? 'Активация…' : 'Подтвердить за 0 ₸'}
+          disabled={busy || !isComplete(counts)} onPress={confirm} />
+      </View>
+    </>
+  );
+}
+
 export default function PromoteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const videoId = Number(id);
-  const shop = usePurchases();
   const [result, setResult] = useState<{ video: Video; info: PromotionStatus } | null>(null);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -24,21 +84,17 @@ export default function PromoteScreen() {
 
   useEffect(() => {
     let live = true;
+    setResult(null);
     setError('');
     Promise.all([api.video(videoId), api.promotion(videoId)]).then(([video, info]) => {
       if (live) setResult({ video, info });
     }).catch((e) => { if (live) setError(describeError(e)); });
     return () => { live = false; };
-  }, [videoId, refresh, shop.delivered]);
+  }, [videoId, refresh]);
 
   const current = result?.video.id === videoId ? result : null;
   const info = current?.info;
   const latest = info?.latest;
-  const storeName = shop.store === 'apple' ? 'App Store' : 'Google Play';
-  const enabled = !!(shop.store && info?.stores.includes(shop.store) && info.productId === shop.productId);
-  const loading = ['opening', 'verifying', 'loading'].includes(shop.phase);
-  const canRetry = ['pending', 'retry', 'offline'].includes(shop.phase);
-
   return (
     <FeatureScreen title="Продвижение">
       {error ? (
@@ -64,48 +120,24 @@ export default function PromoteScreen() {
           {latest ? (
             <View style={ui.group}>
               <Text style={styles.label} accessibilityLiveRegion="polite">
-                {latest.revoked ? 'Покупка возвращена' : latest.active ? 'Продвижение активно' : 'Продвижение завершено'}
+                {latest.active ? 'Пробное продвижение активно' : 'Пробное продвижение завершено'}
               </Text>
               <Text style={styles.metric}>{latest.reach.toLocaleString('ru-RU')}</Text>
-              <Text style={ui.body}>Уникальных зрителей по рекламе</Text>
-              <Text style={ui.note}>Учитываем просмотр от секунды, один раз на аккаунт.</Text>
-              <Text style={ui.note}>{when(latest.startsAt)} — {when(latest.endsAt)} · {latest.store === 'apple' ? 'App Store' : 'Google Play'}</Text>
-              <FeatureButton label="Обновить статистику" icon="refresh-outline" onPress={reload} />
+              <Text style={ui.body}>Уникальных зрителей по продвижению</Text>
+              <Text style={ui.note}>{when(latest.startsAt)} — {when(latest.endsAt)}</Text>
+              <Text style={styles.price}>Итого {latest.amountKzt} ₸</Text>
+              <Text style={ui.note}>Без списаний и автопродления. Номер активации</Text>
+              <Text selectable style={ui.note}>{latest.reference}</Text>
+              <FeatureButton label="Обновить" icon="refresh-outline" onPress={reload} />
             </View>
-          ) : null}
-          {!latest?.active ? (
+          ) : info.trialUsed ? (
             <View style={ui.group}>
-              <View style={ui.row}>
-                <Ionicons name="rocket-outline" color={colors.accent} size={22} />
-                <Text style={ui.title}>24 часа в «Для вас»</Text>
-              </View>
-              <Text style={ui.body}>Ролик получит приоритет в рекомендациях других пользователей с отметкой «Реклама».</Text>
-              <Text style={ui.note}>Разовая покупка без автопродления. Число просмотров зависит от активности аудитории и не гарантируется.</Text>
-              {!info.personal ? <Text style={ui.note}>Для покупки войдите в личный аккаунт и выберите свой ролик.</Text>
-                : !shop.store ? <Text style={ui.note}>Для оплаты откройте установленную сборку Loopa на iPhone или Android. В Expo Go и браузере покупки недоступны.</Text>
-                : !enabled ? <Text style={ui.note}>Продажи через {storeName} пока не подключены.</Text>
-                : (
-                  <>
-                    {info.environment === 'sandbox' ? <Text style={styles.label}>Тестовая среда магазина</Text> : null}
-                    {loading ? <ActivityIndicator color={colors.accent} /> : null}
-                    {shop.phase === 'ready' && shop.price && !error ? (
-                      <>
-                        <Text style={styles.price}>{shop.price}</Text>
-                        <FeatureButton primary label={'Оплатить через ' + storeName + ' · ' + shop.price}
-                          icon="lock-closed-outline" onPress={() => { void shop.buy(videoId); }} />
-                      </>
-                    ) : null}
-                  </>
-                )}
+              <Text style={ui.title}>Пробный период уже использован</Text>
+              <Text style={ui.body}>Вы активировали продвижение для другого ролика.</Text>
             </View>
-          ) : null}
-          {enabled && (shop.notice || canRetry) ? (
-            <View style={ui.group}>
-              {shop.notice ? <Text style={ui.body} accessibilityLiveRegion="polite">{shop.notice}</Text> : null}
-              {canRetry ? <FeatureButton label={shop.phase === 'offline' ? 'Подключиться снова' : 'Проверить покупку'}
-                onPress={shop.retry} icon="refresh-outline" /> : null}
-            </View>
-          ) : null}
+          ) : (
+            <TrialForm key={videoId} videoId={videoId} onSuccess={(updated) => setResult({ video: current.video, info: updated })} />
+          )}
         </>
       ) : null}
     </FeatureScreen>
@@ -113,6 +145,7 @@ export default function PromoteScreen() {
 }
 
 const styles = StyleSheet.create({
+  sample: { backgroundColor: colors.surfaceRaised, borderRadius: radius.md, padding: space.md, gap: space.sm },
   preview: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   cover: { width: 52, height: 72, borderRadius: radius.md },
   placeholder: { backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center' },

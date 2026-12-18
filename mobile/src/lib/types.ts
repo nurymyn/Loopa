@@ -51,23 +51,18 @@ export interface Video {
   recommendation?: { reason: 'yours' | 'interest' | 'popular' | 'explore' | 'promoted'; score: number };
 }
 
-export type Store = 'apple' | 'google';
-
 export interface Promotion {
   videoId: number;
-  store: Store;
-  active: boolean;
-  revoked: boolean;
+  reference: string;
+  amountKzt: 0;
   startsAt: string;
   endsAt: string;
+  active: boolean;
   reach: number;
 }
 
 export interface PromotionStatus {
-  personal: boolean;
-  productId: string;
-  environment: 'production' | 'sandbox' | 'off';
-  stores: Store[];
+  trialUsed: boolean;
   latest: Promotion | null;
 }
 

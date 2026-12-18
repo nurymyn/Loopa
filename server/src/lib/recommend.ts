@@ -107,7 +107,6 @@ export async function rankForYou(
   viewerId: number | null,
   cursor: ForYouCursor | null,
   limit: number,
-  environment = 'off',
 ): Promise<{ picks: RankedPick[]; next: ForYouCursor | null }> {
   const seed = cursor?.seed ?? Math.floor(Math.random() * 2 ** 31);
   let seen = new Set(cursor?.seen ?? []);
@@ -121,13 +120,12 @@ export async function rankForYou(
             (v.author_id = $1 AND v.created_at > now() - interval '15 minutes') AS fresh_own,
             promo.id AS promotion_id
      FROM visible_videos($1) v
-     LEFT JOIN video_promotions promo ON promo.video_id=v.id AND promo.user_id=v.author_id
+     LEFT JOIN promotion_trials promo ON promo.video_id=v.id AND promo.user_id=v.author_id
        AND v.author_id<>$1 AND v.visibility='public' AND v.media_type='video'
-       AND promo.environment=$2 AND promo.revoked_at IS NULL
        AND promo.starts_at<=now() AND now()<promo.ends_at
-       AND NOT EXISTS (SELECT 1 FROM promotion_viewers pv WHERE pv.promotion_id=promo.id AND pv.viewer_id=$1)
+       AND NOT EXISTS (SELECT 1 FROM promotion_trial_viewers pv WHERE pv.promotion_id=promo.id AND pv.viewer_id=$1)
      WHERE v.kind = 'video' AND NOT EXISTS (SELECT 1 FROM videos pair WHERE pair.paired_video_id = v.id)`,
-    [viewerId, environment],
+    [viewerId],
   );
   if (candidates.length === 0) return { picks: [], next: null };
 

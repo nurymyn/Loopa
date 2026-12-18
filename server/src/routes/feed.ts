@@ -12,11 +12,11 @@ interface FeedQuery {
   limit?: string;
 }
 
-export const feedRoutes: FastifyPluginAsync<{ environment: string }> = async (app, { environment }) => {
+export const feedRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Querystring: FeedQuery }>('/feed/for-you', async (req) => {
     const limit = parseLimit(req.query.limit, 5, 20);
     const cursor = decodeCursor<ForYouCursor>(req.query.cursor);
-    const { picks, next } = await rankForYou(pool, req.userId, cursor, limit, environment);
+    const { picks, next } = await rankForYou(pool, req.userId, cursor, limit);
     const videos = await videosByIds(pool, req.userId, picks.map((p) => p.id), baseUrl(req));
     const why = new Map(picks.map((p) => [p.id, p]));
     return {

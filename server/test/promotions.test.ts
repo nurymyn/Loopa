@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { pool } from '../src/db.js';
-import { badRequest } from '../src/lib/errors.js';
 
 let app: FastifyInstance;
 let author: string;
@@ -12,15 +11,8 @@ let viewer: string;
 let uid: number;
 let video: number;
 const accounts: number[] = [];
-const receipts = new Map<string, string>();
-const verify = async (proof: string) => {
-  const token = receipts.get(proof);
-  if (!token) throw badRequest('Invalid purchase');
-  return { token, transaction: proof };
-};
-
-async function call(url: string, token: string, payload?: object, instance = app) {
-  const res = await instance.inject({
+async function call(url: string, token: string, payload?: object) {
+  const res = await app.inject({
     url: '/api' + url, method: payload ? 'POST' : 'GET', payload,
     headers: token ? { authorization: 'Bearer ' + token } : {},
   });
@@ -43,13 +35,7 @@ async function clip() {
 }
 
 before(async () => {
-  app = await buildApp({ logger: false, billing: {
-    environment: 'sandbox', verify: { apple: verify, google: verify },
-    async googleRefund(auth: string) {
-      if (auth !== 'Bearer verified') throw new Error('Invalid notification');
-      return 'play-token';
-    },
-  } });
+  app = await buildApp({ logger: false });
   const a = await account();
   author = a.token;
   uid = a.user.id;
@@ -64,50 +50,51 @@ after(async () => {
 });
 
 const status = (id: number) => '/videos/' + id + '/promotion';
-const checkout = (id: number) => status(id) + '/checkout';
-const redeem = (proof: string, token = author, store = 'apple') =>
-  call('/promotions/verify', token, { store, proof });
+const activate = (id: number, token = author) => call(status(id) + '/trial', token, { confirm: true });
 
-describe('Paid video promotion', () => {
-  it('requires the owner and a configured store, never accepts a client-reported price or status', async () => {
+describe('Free video promotion', () => {
+  it('checks ownership, has no store routes and never accepts card data or client prices', async () => {
     assert.equal((await call(status(video), '')).status, 401);
+    assert.equal((await activate(video, '')).status, 401);
     assert.equal((await call(status(video), viewer)).status, 404);
-    assert.equal((await call(checkout(video), viewer, { store: 'apple' })).status, 404);
-    assert.equal((await call(checkout(video), author, { store: 'other' })).status, 400);
-    assert.equal((await call('/promotions/verify', author, { store: 'apple', paid: true, price: 1 })).status, 400);
-    assert.equal((await redeem('invalid')).status, 400);
-    const off = await buildApp({ logger: false, billing: { environment: 'off', verify: {} } });
-    try {
-      assert.deepEqual((await call(status(video), author, undefined, off)).body.stores, []);
-      assert.equal((await call(checkout(video), author, { store: 'google' }, off)).status, 503);
-    } finally { await off.close(); }
+    assert.equal((await activate(video, viewer)).status, 404);
+    for (const path of [status(video) + '/checkout', '/promotions/verify',
+      '/promotions/notifications/apple', '/promotions/notifications/google']) {
+      assert.equal((await call(path, author, {})).status, 404);
+    }
+    for (const body of [{}, { confirm: false }, { confirm: true, cvc: 'test' },
+      { confirm: true, amount: 500 }, { confirm: true, days: 5 }]) {
+      assert.equal((await call(status(video) + '/trial', author, body)).status, 400);
+    }
+    assert.deepEqual((await call(status(video), author)).body, { trialUsed: false, latest: null });
   });
 
-  it('rejects private, scheduled, draft, story and photo posts', async () => {
+  it('excludes drafts, private and scheduled posts, photos and stories without spending the trial', async () => {
     const id = await clip();
     for (const patch of ["visibility='close_friends'", "visibility='public',is_draft=true",
       "is_draft=false,created_at=now()+interval '1 hour'", "created_at=now(),kind='story'", "kind='video',media_type='photo'"]) {
       await pool.query('UPDATE videos SET ' + patch + ' WHERE id=$1', [id]);
-      assert.equal((await call(checkout(id), author, { store: 'apple' })).status, 404);
+      assert.equal((await activate(id)).status, 404);
     }
+    assert.equal((await call(status(video), author)).body.trialUsed, false);
   });
 
-  it('binds the store proof to its author/video and grants 24 hours once under concurrent retries', async () => {
-    const order = await call(checkout(video), author, { store: 'apple' });
-    assert.equal(order.status, 200);
-    assert.equal(order.body.productId, 'loopa_boost_24h');
-    assert.match(order.body.accountToken, /^[a-f0-9-]{36}$/);
-    assert.equal((await call(status(video), author)).body.latest, null);
-    receipts.set('transaction-1', order.body.accountToken);
-    assert.equal((await redeem('transaction-1', viewer)).status, 403);
-    assert.equal((await redeem('transaction-1', author, 'google')).status, 403);
-    const [a, b] = await Promise.all([redeem('transaction-1'), redeem('transaction-1')]);
+  it('records one zero-cost operation and one day under retries and blocks a second clip', async () => {
+    const [a, b] = await Promise.all([activate(video), activate(video)]);
     assert.equal(a.status, 200, JSON.stringify(a.body));
     assert.equal(b.status, 200);
-    assert.equal(a.body.videoId, video);
-    assert.equal(a.body.endsAt, b.body.endsAt);
-    assert.equal(Date.parse(a.body.endsAt) - Date.parse(a.body.startsAt), 86400000);
-    assert.equal((await call(checkout(video), author, { store: 'apple' })).status, 409);
+    assert.deepEqual(a.body, b.body);
+    const entry = a.body.latest;
+    assert.equal(a.body.trialUsed, true);
+    assert.equal(entry.videoId, video);
+    assert.equal(entry.amountKzt, 0);
+    assert.match(entry.reference, /^[a-f0-9-]{36}$/);
+    assert.equal(entry.active, true);
+    assert.equal(Date.parse(entry.endsAt) - Date.parse(entry.startsAt), 86400000);
+    const other = await clip();
+    assert.equal((await activate(other)).status, 409);
+    assert.deepEqual((await call(status(other), author)).body, { trialUsed: true, latest: null });
+    assert.deepEqual((await call(status(video), author)).body, a.body);
   });
 
   it('labels one placement in For You, counts distinct viewers only after playback, and expires', async () => {
@@ -131,27 +118,22 @@ describe('Paid video promotion', () => {
     await view(ad.promotionToken, 3000);
     await view(ad.promotionToken, 5000);
     assert.equal((await latest()).reach, 1);
-    await pool.query("UPDATE video_promotions SET starts_at=starts_at-interval '2 days', ends_at=ends_at-interval '2 days' WHERE video_id=$1", [video]);
+    await pool.query("UPDATE promotion_trials SET starts_at=starts_at-interval '2 days', ends_at=ends_at-interval '2 days' WHERE video_id=$1", [video]);
     assert.equal((await page(viewer)).some(promoted), false);
     assert.equal((await latest()).active, false);
-    assert.equal((await redeem('transaction-1')).body.active, false);
+    assert.equal((await activate(video)).body.latest.active, false);
+    assert.equal((await activate(await clip())).status, 409);
   });
 
-  it('grants a different Play payment after expiry and rechecks eligibility before activation', async () => {
-    const order = await call(checkout(video), author, { store: 'google' });
-    assert.equal(order.status, 200);
-    receipts.set('play-token', order.body.accountToken);
-    await pool.query("UPDATE videos SET visibility='close_friends' WHERE id=$1", [video]);
-    assert.equal((await redeem('play-token', author, 'google')).status, 404);
-    await pool.query("UPDATE videos SET visibility='public' WHERE id=$1", [video]);
-    assert.equal((await redeem('play-token', author, 'google')).body.active, true);
-    assert.equal((await call(status(video), author)).body.latest.store, 'google');
-    const notify = (auth: string) => call('/promotions/notifications/google', auth, { message: { data: 'notice' } });
-    assert.equal((await notify('forged')).status, 403);
-    assert.equal((await call(status(video), author)).body.latest.active, true);
-    assert.equal((await notify('verified')).status, 200);
-    assert.equal((await notify('verified')).status, 200);
-    assert.equal((await call(status(video), author)).body.latest.revoked, true);
-    assert.equal((await redeem('play-token', author, 'google')).status, 403);
+  it('enforces one trial per account even for concurrent clips and after deletion', async () => {
+    const a = await account();
+    const ids = (await pool.query(`
+      INSERT INTO videos(author_id,media_path) VALUES ($1,'seed/a.mp4'),($1,'seed/b.mp4') RETURNING id
+    `, [a.user.id])).rows.map((r) => r.id);
+    const results = await Promise.all(ids.map((id) => activate(id, a.token)));
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    const chosen = results.findIndex((r) => r.status === 200);
+    await pool.query('DELETE FROM videos WHERE id=$1', [ids[chosen]]);
+    assert.equal((await activate(ids[1 - chosen], a.token)).status, 409);
   });
 });

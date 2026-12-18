@@ -39,7 +39,7 @@ async function counters(db: Db, videoId: number) {
   };
 }
 
-export const videoRoutes: FastifyPluginAsync<{ environment: string }> = async (app, { environment }) => {
+export const videoRoutes: FastifyPluginAsync = async (app) => {
   app.get<IdParams>('/videos/:id', async (req) => {
     const id = parseId(req.params.id);
     const [video] = await queryVideos(pool, req.userId, 'WHERE v.id = $2', [id], baseUrl(req));
@@ -145,7 +145,7 @@ export const videoRoutes: FastifyPluginAsync<{ environment: string }> = async (a
         [req.userId, id, watchedMs, completed, positionMs],
       );
       if (req.userId && watchedMs >= 1000 && video.visibility === 'public' && req.body?.promotionToken) {
-        await trackPromotion(pool, req.body.promotionToken, id, req.userId, environment);
+        await trackPromotion(pool, req.body.promotionToken, id, req.userId);
       }
       return { ok: true, ...(await counters(pool, id)) };
     },
